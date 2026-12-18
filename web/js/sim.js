@@ -13,9 +13,9 @@ const workersOf = role => S.workers.filter(w => w.role === role);
 const countOf = role => { let n = 0; for (const w of S.workers) if (w.role === role) n++; return n; };
 
 // ---------------------------------------------------------------- a new company
-function newGame(slot) {
+function newGame(slot, map) {
   S = {
-    v: 2, slot, created: Date.now(), savedAt: 0, playTime: 0, t: 0, day: 0.32,
+    v: 3, slot, created: Date.now(), savedAt: 0, playTime: 0, t: 0, day: 0.32,
     coins: 40, level: 0, lvCases: 0, lvNew: 0, lvTown: {}, won: false, crates: 0, crateN: 0,
     stats: { earned: 0, cases: 0, orders: 0, onTime: 0, late: 0, put: 0, byProd: {}, hist: [], tips: 0, big: 0, detours: 0, events: 0 },
     stage: 0, doors: 1, farms: { apple: { lv: 0, trucks: 1, g: 0 } }, racks: [{ slot: 1, p: 'apple', lv: 0, stock: 10 }],
@@ -23,11 +23,12 @@ function newGame(slot) {
     orders: [], nextOrder: 1, towns: {}, quest: { i: 0, gen: null }, nextId: 1, seen: {},
     badges: {}, sights: {}, bigT: 300, evT: 200, gift: '', streak: 0,
   };
+  S.map = map || 0; v3Defaults(S);
   addWorker('recv'); addWorker('pick'); addWorker('drive');
   initRuntime(true);
 }
 function addWorker(role, extra) {
-  const heads = Object.keys(S.farms), w = Object.assign({ id: S.nextId++, role, name: pick(NAMES), head: pick(heads), vl: 0 }, extra || {});
+  const heads = Object.keys(S.farms), w = Object.assign({ id: S.nextId++, role, name: pick(NAMES), head: pick(heads), vl: 0, know: {}, wear: 0, mods: {} }, extra || {});
   const used = new Set(S.workers.map(x => x.name)); for (let i = 0; i < 30 && used.has(w.name); i++) w.name = pick(NAMES);
   S.workers.push(w);
   return w;
@@ -49,11 +50,12 @@ function serialize() {
     v: S.v, slot: S.slot, created: S.created, savedAt: Date.now(), playTime: S.playTime, t: S.t, day: S.day,
     coins: S.coins, level: S.level, lvCases: S.lvCases, lvNew: S.lvNew, lvTown: S.lvTown, won: S.won, crates: S.crates, crateN: S.crateN,
     stats: S.stats, stage: S.stage, doors: S.doors, farms: S.farms, racks,
-    workers: S.workers.map(w => ({ id: w.id, role: w.role, name: w.name, head: w.head, vl: w.vl, town: w.town, hl: w.hl, st: w.st })),
+    workers: S.workers.map(w => ({ id: w.id, role: w.role, name: w.name, head: w.head, vl: w.vl, town: w.town, hl: w.hl, st: w.st, know: w.know, wear: w.wear ? Math.round(w.wear * 1000) / 1000 : 0, mods: w.mods })),
     sups: S.sups, up: S.up, cust: S.cust,
-    orders: S.orders.map(o => ({ id: o.id, c: o.c, t0: o.t0, due: o.due, town: o.town, n: o.n, big: o.big || undefined, slot: -1, lines: o.lines.map(l => ({ p: l.p, q: l.q, st: l.st + l.ld, dn: l.dn })) })),
+    orders: S.orders.map(o => ({ id: o.id, c: o.c, t0: o.t0, due: o.due, town: o.town, n: o.n, big: o.big || undefined, so: o.so || undefined, fav: o.fav || undefined, slot: -1, lines: o.lines.map(l => ({ p: l.p, q: l.q, st: l.st + l.ld, dn: l.dn, cold: l.cold || undefined })) })),
     nextOrder: S.nextOrder, towns: S.towns, quest: S.quest, nextId: S.nextId, seen: S.seen,
     badges: S.badges, sights: S.sights, bigT: S.bigT, evT: S.evT, gift: S.gift, streak: S.streak,
+    map: S.map, wx: S.wx, grow: S.grow, tgrow: S.tgrow, lines: S.lines, mech: S.mech, livery: S.livery, tales: S.tales, favT: S.favT, carry: S.carry,
   });
 }
 function saveGame() {
@@ -69,6 +71,7 @@ function loadGame(slot, data) {
   d.stats = Object.assign({ earned: 0, cases: 0, orders: 0, onTime: 0, late: 0, put: 0, byProd: {}, hist: [], tips: 0, big: 0, detours: 0, events: 0 }, d.stats);
   // a company from before 0.2: the map and the list of levels have both grown since
   if ((d.v || 1) < 2) { d.v = 2; d.won = false; d.crateN = 0; }
+  v3Defaults(d);
   d.badges = d.badges || {}; d.sights = d.sights || {}; d.bigT = d.bigT == null ? 300 : d.bigT; d.evT = d.evT == null ? 120 : d.evT; d.gift = d.gift || ''; d.streak = d.streak || 0;
   d.level = Math.min(d.level, LEVEL_MAX); if (d.level >= LEVEL_MAX) d.won = true;
   for (const p in d.farms) { if (!PROD[p]) delete d.farms[p]; else d.farms[p].g = d.farms[p].g || 0; }
@@ -85,6 +88,7 @@ function loadGame(slot, data) {
   return true;
 }
 function initRuntime(fresh) {
+  if ((S.map || 0) !== W.map) { genWorld(S.map || 0); CARS.length = 0; PEDS.length = 0; if (typeof applyQuality === 'function') { flushChunks(); applyQuality(); } }
   RT.trucks = []; RT.sups = []; RT.dist.clear(); RT.rate = 0; RT.minAcc = 0; RT.minT = 0; RT.think = 0; RT.dispT = 0; RT.mileT = 0; RT.wx = 1;
   resetEvents();
   for (const r of S.racks) { r.res = 0; r.inc = 0; r.bump = 0; }
@@ -95,6 +99,7 @@ function initRuntime(fresh) {
   for (const w of S.workers) { const p = idleSpot(w); initWorker(w, p.x, p.y); if (w.role === 'drive' || w.role === 'haul') makeWorkerVeh(w); }
   for (const p in S.farms) syncFarmTrucks(p, true);
   recomputeSup();
+  initMore();
 }
 
 // ---------------------------------------------------------------- numbers that come from improvements
@@ -106,7 +111,7 @@ const badgeOf = w => { const n = w.st ? w.st.n : 0; return n >= WBADGE[2] ? 3 : 
 function credit(w, n) { if (!w.st) w.st = { n: 0, trips: 0 }; const b = badgeOf(w); w.st.n += n; if (badgeOf(w) > b) { if (w.veh) w.veh.vmax = vehSpeed(w); EV.push({ t: 'badge', w, lv: badgeOf(w), x: w.out && w.veh ? w.veh.x : w.x, y: w.out && w.veh ? w.veh.y : w.y }); } }
 const masteryOf = p => { const n = S.stats.byProd[p] || 0; return n >= MASTERY[2] ? 3 : n >= MASTERY[1] ? 2 : n >= MASTERY[0] ? 1 : 0; };
 // what one case sells for: the farm's grade, your rosettes for it, how it is kept, and whatever the town is in the mood for
-function casePrice(p) { const d = PROD[p], f = S.farms[p]; return d.price * (1 + GRADE_PAY * (f ? f.g || 0 : 0)) * (1 + MASTERY_PAY * masteryOf(p)) * (1 + 0.08 * upLv(d.cat === 'fruit' ? 'cool' : 'wash')); }
+function casePrice(p) { const d = PROD[p], f = S.farms[p]; return d.price * (1 + GRADE_PAY * (f ? f.g || 0 : 0)) * (1 + MASTERY_PAY * masteryOf(p)) * (d.cat === 'fruit' ? 1 : 1 + 0.08 * upLv('wash')); }
 const tipRate = () => TIP + 0.05 * upLv('tips');
 const spiritMult = () => 1 + 0.25 * upLv('spirit');
 const graceMult = () => 1 + 0.12 * upLv('grace');
@@ -399,7 +404,7 @@ function findPickJob(w) {
     if (w.sup && stops.length > 1) { route = []; const left = stops.slice(); let cx = wx, cy = wy; while (left.length) { let bi = 0, bd = 1e9; left.forEach((s, i) => { const st = rackStand(s.r), d = tileDist(cx, cy, st.tx, st.ty); if (d < bd) { bd = d; bi = i; } }); const s = left.splice(bi, 1)[0], st = rackStand(s.r); cx = st.tx; cy = st.ty; route.push(s); } }
     else if (!w.sup) shuffle(route);
     const h = handleOf(w); let total = 0;
-    const steps = route.map(s => { total += s.n; return Object.assign(rackStand(s.r), { face: -Math.PI / 2, dur: 0.2 + s.n * h, pose: 'reach', done: () => { s.r.stock = Math.max(0, s.r.stock - s.n); s.r.res = Math.max(0, s.r.res - s.n); s.r.bump = 1; rackFlip(s.r); addCarry(w, s.l.p, s.n, s.r.slot); EV.push({ t: 'pick', x: w.x, y: w.y - 30, n: s.n }); } }); });
+    const steps = route.map(s => { total += s.n; return Object.assign(rackStand(s.r), { face: -Math.PI / 2, dur: 0.2 + s.n * h, pose: 'reach', done: () => { s.r.stock = Math.max(0, s.r.stock - s.n); s.r.res = Math.max(0, s.r.res - s.n); s.r.bump = 1; if (isCold(s.r.slot) && PROD[s.l.p].cat === 'fruit') { s.l.cold = (s.l.cold || 0) + s.n; S.stats.cold += s.n; } rackFlip(s.r); addCarry(w, s.l.p, s.n, s.r.slot); EV.push({ t: 'pick', x: w.x, y: w.y - 30, n: s.n }); } }); });
     steps.push(Object.assign({}, sp, { face: -Math.PI / 2, dur: 0.3 + total * h * 0.35, pose: 'reach', done: () => {
       for (const s of route) s.l.st += s.n;
       w.carry = null; o.picker = null; o.bump = 1; credit(w, total);
@@ -419,7 +424,7 @@ const orderLeft = o => { let n = 0; for (const l of o.lines) n += l.q - l.dn; re
 
 // drivers: load from the staging floor, then out on the road
 function vehCap(w) { return Math.round((w.role === 'haul' ? HAUL_CAP[w.hl || 0] : VEH[w.vl].cap) * (1 + 0.1 * upLv('drive_crates'))); }
-const vehSpeed = w => (w.role === 'haul' ? HAUL_SPEED : VEH[w.vl].speed) * tuneMult() * (1 + 0.03 * badgeOf(w));
+const vehSpeed = w => (w.role === 'haul' ? HAUL_SPEED : VEH[w.vl].speed) * tuneMult() * (1 + 0.03 * badgeOf(w)) * speedExtra(w);
 function findDriveJob(w) {
   const cap = vehCap(w), town = w.role === 'haul' ? w.town : null;
   const cands = S.orders.filter(o => (o.town || null) === town && o.slot >= 0 && orderFree(o) > 0 && (allPicked(o) || orderFree(o) >= cap));
@@ -457,17 +462,30 @@ function makeWorkerVeh(w) {
 function startTrip(w, load) {
   w.carry = null; w.out = true; w.steps = null; w.phase = null; w.pend = null;
   let stops = load.filter(s => s.n > 0);
-  if (w.sup && stops.length > 1) { const left = stops; stops = []; let at = W.gateN[S.stage]; while (left.length) { let bi = 0, bd = 1e12; left.forEach((s, i) => { const d = roadDist(at, W.cust[s.o.c].node); if (d < bd) { bd = d; bi = i; } }); const s = left.splice(bi, 1)[0]; at = W.cust[s.o.c].node; stops.push(s); } } else shuffle(stops);
+  if (w.sup && stops.length > 1) { const left = stops; stops = []; let at = W.gateN[S.stage]; while (left.length) { let bi = 0, bd = 1e12; left.forEach((s, i) => { const d = roadDist(at, W.cust[s.o.c].node); if (d < bd) { bd = d; bi = i; } }); const s = left.splice(bi, 1)[0]; at = W.cust[s.o.c].node; stops.push(s); } tidyRun(stops); } else shuffle(stops);
+  S.stats.runs++; S.stats.drops += stops.length;
   w.trip = { stops, i: 0, at: -1, n: stops.reduce((a, s) => a + s.n, 0) };
   w.veh.cargo = w.trip.n;
   driveLeg(w);
   EV.push({ t: 'depart', x: w.veh.x, y: w.veh.y, kind: w.veh.kind });
 }
+// a dispatcher looks the round over once more: if going to two stops the other way about is shorter, they swap
+function tidyRun(stops) {
+  if (stops.length < 3) return;
+  const g = W.gateN[S.stage], nd = i => (i < 0 || i >= stops.length ? g : W.cust[stops[i].o.c].node);
+  for (let pass = 0, better = true; better && pass < 6; pass++) {
+    better = false;
+    for (let i = 0; i < stops.length - 1; i++) for (let j = i + 1; j < stops.length; j++) {
+      const was = roadDist(nd(i - 1), nd(i)) + roadDist(nd(j), nd(j + 1)), now = roadDist(nd(i - 1), nd(j)) + roadDist(nd(i), nd(j + 1));
+      if (now < was - 1) { let a = i, b = j; while (a < b) { const t = stops[a]; stops[a] = stops[b]; stops[b] = t; a++; b--; } better = true; }
+    }
+  }
+}
 const roadWise = w => !!(w.sup || S.up.satnav);          // does this driver hear about closed roads before setting off?
 function driveLeg(w) {
   const tr = w.trip, b = bayOf(w), haul = w.role === 'haul', v = w.veh, gx = GATE_N(S.stage), aware = roadWise(w);
   if (tr.i < tr.stops.length) {
-    const c = W.cust[tr.stops[tr.i].o.c], arrive = () => { w.dropT = w.dropMax = (1.1 + tr.stops[tr.i].n * 0.07) * loadMult(); v.dropAt = c; };
+    const ln = haul ? lineFor(w.town) : null, c = ln ? lineStop(ln) : W.cust[tr.stops[tr.i].o.c], arrive = () => { w.dropT = w.dropMax = ln ? 1.4 + tr.n * 0.012 : (1.1 + tr.stops[tr.i].n * 0.07) * loadMult() * knowMult(w, c); v.dropAt = c; w.toLine = ln; };
     if (tr.at < 0) {
       const out = haul ? [yardPt(b.x / T - LX0 + 2.4, 17.5), yardPt(37.4, 17.5)] : [yardPt(b.lane, b.y / T - LY0, { rev: true, spd: 0.4, face: Math.PI }), yardPt(b.lane, 0.8)].concat(Math.abs(b.lane - gx) > 0.1 ? [yardPt(gx, 0.8)] : []);
       driveTo(v, haul ? W.gateE : W.gateN[S.stage], c.node, { head: out, kerb: true, aware }, arrive);
@@ -482,38 +500,40 @@ function driveLeg(w) {
 function updateTrip(w, dt) {
   if (w.dropT > 0) {
     w.dropT -= dt;
-    if (w.dropT <= 0) { const tr = w.trip, st = tr.stops[tr.i]; deliver(w, st); tr.at = W.cust[st.o.c].node; tr.i++; w.veh.dropAt = null; driveLeg(w); }
+    if (w.dropT <= 0 && w.toLine) lineHandover(w);
+    else if (w.dropT <= 0) { const tr = w.trip, st = tr.stops[tr.i]; deliver(w, st); tr.at = W.cust[st.o.c].node; tr.i++; w.veh.dropAt = null; driveLeg(w); }
   }
 }
-function deliver(w, st) {
-  const o = st.o, c = W.cust[o.c], pm = payMult(c); let coins = 0; credit(w, st.n); w.st.trips++;
+function deliver(w, st, ln) {
+  const o = st.o, c = W.cust[o.c], pm = payMult(c); let coins = 0; if (w) { credit(w, st.n); w.st.trips++; }
   for (const l of o.lines) {
     const k = Math.min(st.items[l.p] || 0, l.ld); if (k <= 0) continue;
-    st.items[l.p] = 0; l.ld -= k; l.dn += k; coins += casePrice(l.p) * k * pm * eventPayMult(l.p, c);
+    st.items[l.p] = 0; l.ld -= k; l.dn += k; coins += casePrice(l.p) * k * pm * eventPayMult(l.p, c) * linePay(l, c, w); S.stats.rec[l.p] = (S.stats.rec[l.p] || 0) + k;
     const m0 = masteryOf(l.p); S.stats.byProd[l.p] = (S.stats.byProd[l.p] || 0) + k;
     if (masteryOf(l.p) > m0) EV.push({ t: 'mastery', p: l.p, lv: masteryOf(l.p), x: c.x, y: c.y - 70 });
     if (S.level < NP && l.p === PRODUCTS[S.level].id) S.lvNew += k;
   }
-  S.stats.cases += st.n; S.lvCases += st.n; w.veh.cargo = Math.max(0, (w.veh.cargo || 0) - st.n);
+  S.stats.cases += st.n; S.lvCases += st.n; if (w) w.veh.cargo = Math.max(0, (w.veh.cargo || 0) - st.n);
+  delivered(w, st, c, ln);
   if (c.town) S.lvTown[c.town] = (S.lvTown[c.town] || 0) + st.n;
   if (S.won) S.crateN += st.n;
   coins = Math.round(coins); earn(coins);
   EV.push({ t: 'deliver', x: c.x, y: c.y - 40, coins, n: st.n, c: c.id });
-  if (orderLeft(o) <= 0) finishOrder(o, c);
+  if (orderLeft(o) <= 0) finishOrder(o, c, w);
   checkLevel();
 }
-function finishOrder(o, c) {
+function finishOrder(o, c, w) {
   const cs = S.cust[c.id], onTime = S.t <= o.due;
   S.orders.splice(S.orders.indexOf(o), 1);
   if (o.slot >= 0) { RT.stageUse[o.slot] = Math.max(0, RT.stageUse[o.slot] - 1); o.slot = -2; }
   S.stats.orders++;
-  if (cs) { cs.open = 0; const ct = CTYPES[c.def.type]; cs.next = rand(ct.cool[0], ct.cool[1]) * (c.town ? 1.3 : 1); }
+  if (cs) { cs.open = 0; const ct = CTYPES[c.def.type]; cs.next = rand(ct.cool[0], ct.cool[1]) * (c.town ? 1.3 / (lineFor(c.town) ? LINE_ORDERS : 1) : 1); }
   if (onTime) {
-    let val = 0; for (const l of o.lines) val += casePrice(l.p) * l.q; const tip = Math.round(val * payMult(c) * (o.big ? BIG_BONUS * spiritMult() : tipRate()));
+    let val = 0; for (const l of o.lines) val += casePrice(l.p) * l.q; const tip = Math.round(val * payMult(c) * (o.big ? BIG_BONUS * spiritMult() : tipRate())) + regularDone(o, c, cs, true, val * payMult(c), w);
     earn(tip); S.stats.onTime++; S.stats.tips += tip; if (o.big) { S.stats.big++; EV.push({ t: 'bigdone', x: c.x, y: c.y - 80, c: c.id, coins: tip, what: o.big.what }); }
     if (cs) { cs.done++; const st = STAR_AT.filter((n, k) => cs.done >= starNeed(k)).length; if (st > cs.stars) { cs.stars = st; EV.push({ t: 'star', x: c.x, y: c.y - 60, c: c.id, stars: st }); } }
     EV.push({ t: 'tip', x: c.x, y: c.y - 64, coins: tip, c: c.id });
-  } else { S.stats.late++; EV.push({ t: 'late', x: c.x, y: c.y - 64, c: c.id, big: !!o.big }); }
+  } else { S.stats.late++; regularDone(o, c, cs, false, 0, w); EV.push({ t: 'late', x: c.x, y: c.y - 64, c: c.id, big: !!o.big }); }
 }
 function earn(n) { S.coins += n; S.stats.earned += n; RT.minAcc += n; }
 
@@ -550,7 +570,7 @@ function placeBigOrder() {
   const c = W.cust[pick(free)];
   return !!placeOrder(c, S.cust[c.id], { what: BIG_WHAT[c.def.type] || 'a big day' });
 }
-function placeOrder(c, cs, big) {
+function placeOrder(c, cs, big, kind) {
   const ct = CTYPES[c.def.type], have = Object.keys(S.farms).filter(p => capOf(p) > 0);
   const inStock = have.filter(p => stockOf(p) > 0), from = inStock.length ? inStock : have;            // they ask for what is on the shelves
   let pool = from.filter(p => ct.want === 'all' || PROD[p].cat === ct.want); if (!pool.length) pool = from;
@@ -559,13 +579,14 @@ function placeOrder(c, cs, big) {
   pool.sort((a, b) => PROD[b].i - PROD[a].i);
   const nl = Math.min(pool.length, randInt(ct.lines[0], ct.lines[1])), chosen = [];
   const bag = pool.slice();
+  { const fi = bag.indexOf(favOf(c.id)); if (fi >= 0 && (kind || Math.random() < 0.4)) chosen.push(bag.splice(fi, 1)[0]); }       // a regular asks for the favourite
   while (chosen.length < nl && bag.length) { const i = Math.min(bag.length - 1, Math.floor(Math.pow(Math.random(), 1.5) * bag.length)); chosen.push(bag.splice(i, 1)[0]); }
   const total = Math.max(chosen.length, Math.round(rand(ct.size[0], ct.size[1]) * sizeMult(c) * (big ? 2.6 : 1)));
   const lines = chosen.map(p => ({ p, q: 0, as: 0, st: 0, cl: 0, ld: 0, dn: 0 }));
   for (let k = 0; k < total; k++) lines[k < lines.length ? k : (Math.random() * lines.length) | 0].q++;
-  const o = { id: S.nextOrder++, c: c.id, lines, n: total, t0: S.t, due: S.t + (c.town ? 260 + total * 1.5 : 100 + total * 3 + (c.far || (c.far = roadDist(W.gateN[0], c.node) / T * 1.1))) * graceMult() * (big ? 1.25 : 1), slot: -1, picker: null, town: c.town || null, bump: 0, big: big || null };
+  const o = { id: S.nextOrder++, c: c.id, lines, n: total, t0: S.t, due: S.t + (c.town ? 260 + total * 1.5 : 100 + total * 3 + (c.far || (c.far = roadDist(W.gateN[0], c.node) / T * 1.1))) * graceMult() * (big ? 1.25 : kind === 'fav' ? 0.8 : kind === 'so' ? 1.15 : 1), slot: -1, picker: null, town: c.town || null, bump: 0, big: big || null, so: kind === 'so' || undefined, fav: kind === 'fav' || undefined };
   S.orders.push(o); cs.open = o.id;
-  EV.push({ t: big ? 'big' : 'order', x: c.x, y: c.y - 50, c: c.id, o });
+  EV.push({ t: big ? 'big' : kind === 'fav' ? 'favour' : kind === 'so' ? 'standing' : 'order', x: c.x, y: c.y - 50, c: c.id, o });
   return o;
 }
 
@@ -600,7 +621,7 @@ const QUESTS = [
   { text: 'Sign a contract with the Carrot farm in <b>Farms</b>.', icon: 'barn', tool: 'farms', check: () => !!S.farms.carrot, reward: 40 },
   { text: 'Give Carrots a rack of their own.', icon: 'rack', tool: 'warehouse', check: () => S.racks.some(r => r.p === 'carrot' || r.next === 'carrot'), reward: 40 },
   { text: 'Swap a bicycle for a Cargo Trike in <b>Fleet</b>.', icon: 'bike', tool: 'fleet', check: () => S.workers.some(w => w.role === 'drive' && w.vl >= 1), reward: 60 },
-  { text: 'Zoom all the way out and have a look at Marigold.', icon: 'city', check: () => !!S.seen.city, reward: 50 },
+  { text: 'Zoom all the way out and have a look at the whole city.', icon: 'city', check: () => !!S.seen.city, reward: 50 },
   { text: 'Have 4 customers on the books.', icon: 'heart', tool: 'customers', check: () => Object.values(S.cust).filter(c => c.signed).length >= 4, reward: 90 },
   { text: 'Make room: extend the building in <b>Warehouse</b>.', icon: 'warehouse', tool: 'warehouse', check: () => S.stage >= 1, reward: 200 },
   { text: 'Open a second receiving door.', icon: 'door', tool: 'warehouse', check: () => S.doors >= 2, reward: 200 },
@@ -722,7 +743,7 @@ function expand() {
 }
 function dropCarry(w) { for (const k of (w.carry.list || [])) { const r = RT.rackAt[k.slot]; if (r && r.p === k.p) r.stock = Math.min(rackCap(r), r.stock + k.n); } w.carry = null; }
 function buyDoor() { if (S.doors >= maxDoors() || !spend(DOOR_COST[S.doors])) return false; S.doors++; EV.push({ t: 'built', x: lotX(IX0), y: lotY(IY0 + 2 * S.doors) }); return true; }
-function upVehicle(id) { const w = S.workers.find(x => x.id === id); if (!w || w.role !== 'drive') return false; const nx = VEH[w.vl + 1]; if (!nx || S.level < nx.lvl || !spend(nx.cost)) return false; w.vl++; makeWorkerVeh(w); w.pop = 1; EV.push({ t: 'buy' }); return true; }
+function upVehicle(id) { const w = S.workers.find(x => x.id === id); if (!w || w.role !== 'drive') return false; const nx = VEH[w.vl + 1]; if (!nx || S.level < nx.lvl || !spend(nx.cost)) return false; w.vl++; w.wear = 0; makeWorkerVeh(w); w.pop = 1; EV.push({ t: 'buy' }); return true; }
 function openTown(id) { const t = TOWN[id]; if ((S.towns[id] && S.towns[id].open) || S.level < t.lvl || !spend(t.fee)) return false; S.towns[id] = { open: true }; const w = addWorker('haul', { town: id, hl: 0 }); const b = bayOf(w); initWorker(w, b.x, b.y + T); makeWorkerVeh(w); recomputeSup(); EV.push({ t: 'town', id }); return true; }
 const haulersOf = id => S.workers.filter(w => w.role === 'haul' && w.town === id);
 function buyHauler(id) { const t = TOWN[id], n = haulersOf(id).length; if (!S.towns[id] || n >= HAUL_MAX || !spend(haulCost(t, n))) return false; const w = addWorker('haul', { town: id, hl: 0 }); const b = bayOf(w); initWorker(w, b.x, b.y + T); makeWorkerVeh(w); recomputeSup(); EV.push({ t: 'buy' }); return true; }
@@ -739,6 +760,7 @@ function update(dt) {
   for (const o of S.orders) if (o.bump > 0) o.bump = Math.max(0, o.bump - dt * 4);
   updateEvents(dt);
   updateTraffic(dt);
+  updateMore(dt);
   RT.mileT -= dt; if (RT.mileT <= 0) { RT.mileT = 2.5; checkMilestones(); }
   RT.minT += dt;
   if (RT.minT >= 10) { RT.rate = RT.rate * 0.6 + (RT.minAcc * 6) * 0.4; S.stats.hist.push(Math.round(RT.minAcc)); if (S.stats.hist.length > 180) S.stats.hist.shift(); RT.minAcc = 0; RT.minT = 0; }

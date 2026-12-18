@@ -81,7 +81,7 @@ function drawFigure(ctx, f, sc) {
 function drawCarry(ctx, f, P, k, cart, Fx, Fy) {
   const n = f.carry.n, p = f.carry.p;
   if (cart) {
-    const kind = f.gear >= 3 ? 3 : f.gear, s = cartSprite(kind, Math.min(8, Math.max(1, Math.ceil(n / (kind === 1 ? 1 : kind === 2 ? 1.2 : 2.5)))), p), c = P(9, 0, 0), flip = Fx < -0.15 ? -1 : 1;
+    const kind = Math.min(5, f.gear), s = cartSprite(kind, Math.min(8, Math.max(1, Math.ceil(n / (kind === 1 ? 1 : kind === 2 ? 1.2 : 2.5)))), p), c = P(9, 0, 0), flip = Fx < -0.15 ? -1 : 1;
     ctx.save(); ctx.translate(c[0], c[1]); ctx.scale(flip * k, k); ctx.drawImage(s.c, -s.ax, -s.ay, s.w, s.h); ctx.restore();
   } else {
     const s = caseSprite(p), m = Math.min(3, n);

@@ -133,7 +133,7 @@ AUDIO.grid = function (t) {
   return g - t > sub * 1.01 ? t : g;
 };
 const ON_GRID = { drum: 1, thunk: 1, shelf: 1, pick: 1, stage: 1, coin: 1, plink: 1, ready: 1, order: 1 };
-const LIMIT = { thunk: 0.1, shelf: 0.1, pick: 0.08, stage: 0.14, coin: 0.16, plink: 0.02, ready: 0.3, order: 0.25, tip: 0.3, late: 0.6, engine: 0.5, bell: 0.5, moped: 0.5, beep: 1.5, hiss: 0.6, horn: 2, carhorn: 1.5, step: 0.05, drum: 0.2, chant: 1.5, drill: 1, detour: 1.2, event: 1, eventend: 1, rosette: 0.6, bigorder: 1 };
+const LIMIT = { thunk: 0.1, shelf: 0.1, pick: 0.08, stage: 0.14, coin: 0.16, plink: 0.02, ready: 0.3, order: 0.25, tip: 0.3, late: 0.6, engine: 0.5, bell: 0.5, moped: 0.5, beep: 1.5, hiss: 0.6, horn: 2, carhorn: 1.5, step: 0.05, drum: 0.2, chant: 1.5, drill: 1, detour: 1.2, event: 1, eventend: 1, rosette: 0.6, bigorder: 1, thunder: 3, rainstart: 5, wx: 5, rainbow: 5, siren: 2, trainhorn: 4, shiphorn: 5, bridgebell: 4, xingbell: 3, service: 0.4, breakdown: 2 };
 
 // A sound that happens somewhere in the world: only heard if it is on screen, louder the closer the camera is,
 // and to the left or right as it is on the screen.
@@ -248,6 +248,18 @@ AUDIO.sfx = function (name, arg, vol, pan) {
       noise(d, t + 0.68, 0.9, 0.05, 6000, 0.6, 'highpass');
       break;
     }
+    // ---- weather, rails and water
+    case 'thunder': noise(d, t, 0.22, 0.12, 1100, 0.6, 'bandpass'); noise(d, t + 0.06, 2.4, 0.26, 130, 0.5, 'lowpass', 0.07); tone(d, 'sine', 58, 30, t + 0.05, 1.7, 0.2, 0.03); noise(d, t + 0.9, 1.6, 0.1, 90, 0.6, 'lowpass', 0.3); break;
+    case 'rainstart': noise(d, t, 1.6, 0.05, 5200, 0.5, 'highpass', 0.7); [0.1, 0.3, 0.42, 0.7].forEach(o => noise(d, t + o, 0.02, 0.05, 2400 + Math.random() * 1500, 4)); break;
+    case 'wx': tone(d, 'sine', chordTone(2, 0), chordTone(2, 0) * 0.99, t, 0.9, 0.05, 0.3); noise(d, t, 1.1, 0.02, 900, 0.5, 'bandpass', 0.5); break;
+    case 'rainbow': [2, 4, 5, 7, 9, 11].forEach((k, i) => { const f = scaleTone(k) * 2; tone(d, 'sine', f, f, t + i * 0.09, 0.6, 0.06); tone(d, 'triangle', f / 2, f / 2, t + i * 0.09, 0.3, 0.03); }); noise(d, t + 0.4, 0.9, 0.025, 7500, 0.7, 'highpass'); break;
+    case 'siren': [0, 1].forEach(k => { tone(d, 'square', 660, 660, t + k, 0.5, 0.03, 0.02, 1700); tone(d, 'square', 880, 880, t + k + 0.5, 0.5, 0.03, 0.02, 1900); }); break;
+    case 'trainhorn': [[0, 0.75], [0.95, 0.4]].forEach(([o, len]) => { tone(d, 'sawtooth', 311, 309, t + o, len, 0.06, 0.05, 1300); tone(d, 'sawtooth', 370, 368, t + o, len, 0.05, 0.05, 1300); tone(d, 'sawtooth', 466, 463, t + o, len, 0.03, 0.05, 1500); }); [1.6, 1.95, 2.25, 2.5].forEach(o => noise(d, t + o, 0.16, 0.05, 700, 0.8, 'bandpass')); break;
+    case 'shiphorn': tone(d, 'sawtooth', 110, 108, t, 1.7, 0.1, 0.18, 520); tone(d, 'sawtooth', 165, 163, t, 1.7, 0.055, 0.18, 640); tone(d, 'sine', 55, 54, t, 1.7, 0.08, 0.2); break;
+    case 'bridgebell': [0, 0.3, 0.6, 0.9, 1.2, 1.5].forEach(o => { tone(d, 'sine', 1320, 1320, t + o, 0.26, 0.05); tone(d, 'sine', 1985, 1985, t + o, 0.16, 0.025); noise(d, t + o, 0.012, 0.03, 4200, 3); }); break;
+    case 'xingbell': for (let i = 0; i < 8; i++) { const f = i % 2 ? 1245 : 1568; tone(d, 'sine', f, f, t + i * 0.21, 0.19, 0.05); tone(d, 'triangle', f * 2, f * 2, t + i * 0.21, 0.08, 0.02); } break;
+    case 'service': [0, 0.07, 0.14, 0.21, 0.28].forEach(o => noise(d, t + o, 0.025, 0.07, 3200, 5)); tone(d, 'triangle', 1400, 1900, t + 0.4, 0.12, 0.06); tone(d, 'sine', chordTone(2, 2), 0, t + 0.5, 0.3, 0.06); break;
+    case 'breakdown': [0, 0.16, 0.36, 0.62].forEach((o, i) => tone(d, 'sawtooth', 120 - i * 18, 70 - i * 12, t + o, 0.14, 0.07, 0.01, 600)); noise(d, t + 0.75, 0.8, 0.07, 2600, 0.5, 'highpass'); tone(d, 'sine', 300, 120, t + 0.75, 0.5, 0.04); break;
     case 'town': {
       tone(d, 'sawtooth', 196, 194, t, 0.7, 0.07, 0.05, 1000); tone(d, 'sawtooth', 247, 245, t, 0.7, 0.06, 0.05, 1000);
       const ch = chordNow(); [ch[0], ch[2], ch[0] + 12, ch[2] + 12, ch[0] + 24].forEach((n, i) => tone(d, 'triangle', mtof(n + 12), 0, t + 0.8 + i * 0.1, 0.7, 0.12));
@@ -317,7 +329,12 @@ AUDIO.tick = function (night) {
         if (Math.random() < 0.03 * M.sea) [0, 0.2, 0.36].forEach(o => tone(A, 'sine', 1900, 1300, t + o, 0.16, 0.03, 0.03));
       }
       if (M.hills > 0.05 && b % 8 === 0) noise(A, t, beat * 9, 0.03 * M.hills, 480 + Math.random() * 300, 1.4, 'bandpass', 0.5);
-      const out = 1 - M.ware * 0.8;
+      if (M.rain > 0.05) {
+        if (b % 4 === 0) noise(A, t, beat * 4.6, 0.055 * M.rain, 5400, 0.4, 'highpass', 0.35);                                    // rain on the roofs
+        if (b % 8 === 0) noise(A, t, beat * 8.6, 0.03 * M.rain, 1500, 0.5, 'bandpass', 0.5);
+        if (Math.random() < 0.6 * M.rain) noise(A, t + Math.random() * 0.2, 0.018, 0.03 * M.rain, 2200 + Math.random() * 2600, 5);
+      }
+      const out = (1 - M.ware * 0.8) * (1 - Math.min(1, (M.rain || 0) * 1.6));
       if (!night && Math.random() < 0.05 * out) { const f = 2400 + Math.random() * 1600; for (let k = 0; k < 2 + (Math.random() * 3 | 0); k++) tone(A, 'sine', f, f * (1.3 + Math.random() * 0.4), t + k * 0.09, 0.07, 0.026); }
       if (night && s % 2 === 0 && out > 0.3) for (let k = 0; k < 3; k++) tone(A, 'sine', 4200, 4300, t + k * 0.035, 0.025, 0.007 * out);
     }

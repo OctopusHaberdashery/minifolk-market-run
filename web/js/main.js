@@ -11,6 +11,7 @@ function startGame(slot, fresh) {
   if (!fresh) { try { ok = loadGame(slot); } catch (e) { console.error(e); ok = false; } if (!ok) { toast("That save couldn't be opened.", true, 'warn'); return; } }
   else newGame(slot);
   SET.lastSlot = slot; saveSettings();
+  if (!fresh) nightShift();
   UI.inGame = true; UI.paused = false; UI.hintMini = false; UI.outT = {};
   $('title').classList.add('hidden'); document.querySelector('.ver').classList.add('hidden');
   $('hud').classList.remove('hidden');
@@ -20,8 +21,8 @@ function startGame(slot, fresh) {
   if (fresh) { const c = viewTarget('city'); CAM.x = c.x; CAM.y = c.y; CAM.z = c.z; clampCam(); flyTo(wh, 3.2); S.seen.city = false; }
   else { CAM.x = wh.x; CAM.y = wh.y; CAM.z = wh.z * 0.6; clampCam(); flyTo(wh, 1.4); }
   saveT = 0; saveGame(); keepAwake();
-  if (fresh) setTimeout(() => { if (UI.inGame && S.playTime < 30) toast('Welcome to Marigold! Your first apple truck is on its way.', false, 'apple'); }, 3400);
-  else setTimeout(morningPost, 2200);
+  if (fresh) setTimeout(() => { if (UI.inGame && S.playTime < 30) toast('Welcome to ' + cityName() + '! Your first apple truck is on its way.', false, 'apple'); }, 3400);
+  else setTimeout(() => nightReport(morningPost), 2200);
 }
 function toTitle() {
   UI.inGame = false; UI.paused = false;

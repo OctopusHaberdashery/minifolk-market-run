@@ -81,17 +81,40 @@ const CITY = {
   round: [116, 84],
 };
 // the bend in the plan. Round the depot it is left alone, so the lot stays square to its fences.
+let BEND = 1, BPH = 0;
 function cityP(u, v) {
-  const dxr = Math.max(72 - u, 0, u - 120), dyr = Math.max(90 - v, 0, v - 118), w = smooth01(Math.hypot(dxr, dyr) / 20);
+  const dxr = Math.max(72 - u, 0, u - 120), dyr = Math.max(90 - v, 0, v - 118), w = smooth01(Math.hypot(dxr, dyr) / 20) * BEND;
   const rx = u - 124, ry = v - 80, r = Math.hypot(rx, ry), a = 0.1 * smooth01((r - 12) / 64);
-  const dx = 2.8 * Math.sin((v - 30) / 27) + 1.8 * Math.sin((v + u) / 31 + 1) - ry * a;
-  const dy = 2.4 * Math.sin((u - 40) / 24 + 0.8) + 1.5 * Math.sin((u - v) / 37) + rx * a;
+  const dx = 2.8 * Math.sin((v - 30) / 27 + BPH) + 1.8 * Math.sin((v + u) / 31 + 1 + BPH * 2) - ry * a;
+  const dy = 2.4 * Math.sin((u - 40) / 24 + 0.8 - BPH) + 1.5 * Math.sin((u - v) / 37 + BPH) + rx * a;
   return [u + dx * w, v + dy * w];
 }
+// The cities a company can be run from. The second is reached by sea once the first is won: the same country, seen
+// from its harbour city, with a plan, a coast and street names of its own.
+const MAPS = [
+  { name: 'Marigold', seed: 20261218, bend: 1, ph: 0, quay: 'Marigold Quay', yard: 'Marigold Goods' },
+  { name: 'Clementine Bay', seed: 20270314, bend: -1.3, ph: 1.8, bay: true, quay: 'Clementine Quay', yard: 'Bay Street Goods',
+    names: [['Marigold', 'Clementine'], ['Port Pomelo', 'Port Quince'], ['Pomelo', 'Quince'], ['Plumstead', 'Damsonbury'], ['Plum ', 'Damson '], ['Fennel Peak', 'Sorrel Peak'], ['Walnut Wood', 'Hazel Wood'], ['Saffron', 'Paprika']],
+    rows: ['.oohhmmrddmh.', 'hhmoodprmmhhc', '.hmmddqrdoomh', 'chhmmddrdmmhh', 'hmmdPPdrdmmh.', '.mLLLLmrmmhh.', '..LLLLTrmhh..', '......Trmh...'],
+    bridges: [1, 4, 7], diag: [{ name: 'Lantern Hill', cells: [[10, 2], [11, 3]] }, { name: 'Harbour Road', cells: [[9, 4], [10, 5]] }],
+    nameU: ['Gull Lane', 'Ropewalk', 'Depot Avenue', 'Capstan Street', 'Sailmaker Street', 'Pilot Street', 'Clementine Avenue', 'West Quay', 'East Quay', 'Chandler Street', 'Lighthouse Avenue', 'Mizzen Street', 'Anchor Lane', 'Daybreak Road'],
+    nameV: ['Hilltop', 'Terrace Street', 'Signal Street', 'Halyard Street', 'Bay Street', 'Depot Row', 'Fishmarket Street', 'Seagate', 'Tide End'] },
+];
 
 // ---------------------------------------------------------------- building the world
-function genWorld() {
-  const tl = W.tiles = new Uint8Array(MW * MH), occ = W.occ = new Uint8Array(MW * MH), R = mulberry(20261218);
+// the second city has its own names for the far towns and the people in them
+function applyMapNames(MP) {
+  for (const list of [TOWNS, CUSTOMERS, LINES]) for (const x of list) for (const k of ['name', 'from']) {
+    if (x[k] == null) continue; const k0 = k + '0'; if (x[k0] == null) x[k0] = x[k];
+    let s = x[k0]; for (const [a, b] of MP.names || []) s = s.split(a).join(b); x[k] = s;
+  }
+}
+function genWorld(mapId) {
+  const MP = MAPS[mapId || 0]; BEND = MP.bend; BPH = MP.ph; applyMapNames(MP);
+  Object.assign(W, { nodes: [], edges: [], lanes: [null], objs: [], buckets: new Map(), farms: {}, cust: {}, blocks: [], cells: [], labels: [], fields: [], lights: [], lakes: [], rounds: [], river: [], addr: [], towns: {}, ver: 1, ready: false, map: mapId || 0, term: {}, gates: [], rail: null, sea: {}, ferry: null, lift: null, square: null, painted: false, hill: null });
+  _conn.clear(); _pathCache.clear(); if (typeof DEST !== 'undefined') DEST.city = null;
+  const CFG = Object.assign({}, CITY, MP.rows ? { rows: MP.rows, bridges: MP.bridges, diag: MP.diag, nameU: MP.nameU, nameV: MP.nameV } : null);
+  const tl = W.tiles = new Uint8Array(MW * MH), occ = W.occ = new Uint8Array(MW * MH), R = mulberry(MP.seed);
   const set = (x, y, t) => { x |= 0; y |= 0; if (x >= 0 && y >= 0 && x < MW && y < MH) tl[tidx(x, y)] = t; };
   const mark = (x, y, v) => { x |= 0; y |= 0; if (x >= 0 && y >= 0 && x < MW && y < MH) occ[tidx(x, y)] = v || 1; };
   const fill = (x0, y0, w, h, t) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { set(x, y, t); mark(x, y, 2); } };
@@ -114,6 +137,7 @@ function genWorld() {
     if (y < 9 + vnoise(x / 8, 1.5, 5) * 11 - smooth01(1 - Math.abs(x - 160) / 40) * 5) t = GT.ROCK;
     if (dune(x, y) < 1) t = GT.SAND;
     if (y >= SEA_Y) t = GT.WATER; else if (y >= SEA_Y - 3) t = GT.SAND;
+    if (MP.bay) { const b = (x - 170) * (x - 170) / 1156 + (y - 178) * (y - 178) / 560 + (vnoise(x / 6, y / 6, 9) - 0.5) * 0.3; if (b < 1) t = GT.WATER; else if (b < 1.2 && t !== GT.WATER) t = GT.SAND; }
     tl[tidx(x, y)] = t;
   }
 
@@ -208,7 +232,8 @@ function genWorld() {
   W.paths = [];
 
   // ---- buildings along the rows of a block. A lot is 3 tiles deep; lots are 2 or 3 wide.
-  const lightAt = (x, y) => { if (R() < 0.5) W.lights.push({ x, y, r: 26 }); };
+  const lightAt = (x, y, o) => { if (R() < 0.5) W.lights.push({ x, y, r: 26, o: o && o.g ? o : null }); };
+  let growCfg = null;
   function building(P, u, lw, v, zone, low) {
     const p = P(u + lw / 2, v), q = P(u + lw / 2 + 0.5, v), sc = clamp(Math.hypot(q[0] - p[0], q[1] - p[1]) * 2, 0.8, 1.15);
     const x = p[0] * T, y = p[1] * T - 7, w = Math.round((lw * T * sc - 12) / 2) * 2, maxH = low ? 150 : 320;
@@ -217,13 +242,15 @@ function genWorld() {
     else if (zone === 'old') { o = { k: 'block', w, h: Math.round(70 + R() * 40), v: (R() * 1e6) | 0, t: R() < 0.6 ? 'shop' : 'flat' }; }
     else if (zone === 'mid') { const shop = R() < 0.5; o = { k: 'block', w, h: Math.round(shop ? 84 + R() * 20 : Math.min(maxH, 110 + R() * 90)), v: (R() * 1e6) | 0, t: shop ? 'shop' : 'flat' }; }
     else { const office = R() < 0.65; o = { k: 'block', w, h: Math.round(Math.min(maxH, office ? 170 + R() * 150 : 120 + R() * 80)), v: (R() * 1e6) | 0, t: office ? 'office' : 'flat' }; }
-    addObj(x, y, o); lightAt(x, y - 40);
+    if (growCfg && (low || zone === 'house') && hash2(Math.round(x), Math.round(y), 17) < growCfg.share) { o.g = 1 + Math.floor(hash2(Math.round(x), Math.round(y), 23) * growCfg.n); o.gt = growCfg.town; }
+    addObj(x, y, o); lightAt(x, y - 40, o);
   }
   function fillRow(P, ua, ub, v, zone, low) {
     let u = ua;
     while (ub - u >= 1.9) { const left = ub - u, lw = left < 4.4 ? (left < 3.4 ? left : 2) : (zone === 'house' ? (R() < 0.7 ? 2 : 3) : (R() < 0.35 ? 2 : 3)); building(P, u, Math.min(lw, 3.4), v, zone, low); u += lw; }
   }
   function fillBlocks(L) {
+    growCfg = L.cfg.town ? { share: 0.5, n: 3, town: L.cfg.town } : { share: 0.48, n: 8, town: '' };
     for (const b of L.blocks) {
       const P = L.P, pl = b.pad ? b.pad[0] : 2, pr = b.pad ? b.pad[1] : 2, ua = b.u0 + pl, ub = b.u1 - pr, vb = b.v1 - 2;
       // the front row, with whoever orders from you in it
@@ -234,7 +261,7 @@ function genWorld() {
         u = ua + lead;
         for (const def of cs) {
           const lw = CTYPES[def.type].w, p = P(u + lw / 2, vb), x = p[0] * T, y = p[1] * T - 7;
-          addObj(x, y, { k: 'cust', t: def.type, w: lw * T - 12, v: def.i * 131 + 7 });
+          addObj(x, y, { k: 'cust', t: def.type, w: lw * T - 12, v: def.i * 131 + 7, id: def.id });
           const c = W.cust[def.id] = { id: def.id, def, x, y, w: lw, node: -1, town: def.town || null, h: CSTYLE[def.type].h };
           L.P && cut(b.front[b.front.length > 1 && u + lw / 2 > (b.u0 + b.u1) / 2 ? 1 : 0], ...P(u + lw / 2, b.v1), n => { c.node = n; });
           W.lights.push({ x, y: y - 30, r: 34 });
@@ -264,8 +291,8 @@ function genWorld() {
   }
 
   // ---- Marigold
-  CITY.P = cityP; CITY.town = null;
-  const M = lattice(CITY);
+  CFG.P = cityP; CFG.town = null;
+  const M = lattice(CFG);
   // the depot's gates: two on the avenues either side of the lot, and one on the street behind for each size of building
   cut(M.LS['v:2:6'], 76, LY0 + 17.5, n => { W.gateW = n; });
   cut(M.LS['v:6:6'], 116, LY0 + 17.5, n => { W.gateE = n; });
@@ -274,7 +301,7 @@ function genWorld() {
   assign(M, CUSTOMERS.filter(c => !c.town).slice().sort((a, b) => a.lvl - b.lvl || a.i - b.i), [LX0 + GATE_N(0), LY0 - 1]);
   fillBlocks(M);
   fill(LX0, LY0, LW, LH, GT.LOT);
-  W.labels.push({ x: 122 * T, y: 80 * T, text: 'Marigold', town: null });
+  W.labels.push({ x: 122 * T, y: 80 * T, text: MP.name, town: null });
 
   // ---- the river: down its column of the plan, with a meander either end, and on to the sea
   {
@@ -288,7 +315,7 @@ function genWorld() {
     W.river = sm.map(p => ({ x: p[0] * T, y: p[1] * T }));
     for (const p of densify(sm, 0.5)) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (dx * dx + dy * dy <= 4 && p[1] + dy < SEA_Y - 3) { set(p[0] + dx, p[1] + dy, GT.WATER); mark(p[0] + dx, p[1] + dy, 3); }
   }
-  W.lakes.push({ x: 36, y: 62, rx: 7.5, ry: 4.6 }, { x: 232, y: 44, rx: 9, ry: 5.5 }, { x: 162, y: 152, rx: 5, ry: 3.2 });
+  W.lakes.push({ x: 36, y: 62, rx: 7.5, ry: 4.6 }, { x: 232, y: 44, rx: 9, ry: 5.5 }); if (!MP.bay) W.lakes.push({ x: 162, y: 152, rx: 5, ry: 3.2 });
   for (const l of W.lakes) if (!l.pond) { for (let y = Math.floor(l.y - l.ry - 1); y <= l.y + l.ry + 1; y++) for (let x = Math.floor(l.x - l.rx - 1); x <= l.x + l.rx + 1; x++) { const d = (x + 0.5 - l.x) * (x + 0.5 - l.x) / (l.rx * l.rx) + (y + 0.5 - l.y) * (y + 0.5 - l.y) / (l.ry * l.ry); if (d < 1.25) mark(x, y, 3); if (d < 0.9) set(x, y, GT.WATER); } for (let n = 0; n < 2; n++) addObj((l.x - l.rx * 0.4 + n * l.rx * 0.8) * T, (l.y + (n ? 0.8 : -0.6)) * T, { k: 'boat', v: n + (l.x | 0) }); }
 
   // ---- the far towns, each on a little bent lattice of its own
@@ -301,7 +328,7 @@ function genWorld() {
     fillBlocks(L);
     for (let k = 0; k < 2; k++) { for (let n = 0; n < 3; n++) { const p = cfg.P(3 + k * 13 + n * 3, 3.2); addObj(p[0] * T, p[1] * T, { k: treeKind, v: n }); } }
     // a ring of houses round the edge
-    for (let n = 0; n < 7; n++) for (const v of [-2.2, 24.6]) { const p = cfg.P(1.5 + n * 3.8, v); if (p[1] > 3 && p[1] < SEA_Y - 5 && !occ[tidx(p[0] | 0, p[1] | 0)]) { fill((p[0] | 0) - 1, (p[1] | 0) - 2, 3, 3, GT.PARK); addObj(p[0] * T, p[1] * T, { k: 'house', w: 84, v: (R() * 1e6) | 0 }); lightAt(p[0] * T, p[1] * T - 40); } }
+    for (let n = 0; n < 7; n++) for (const v of [-2.2, 24.6]) { const p = cfg.P(1.5 + n * 3.8, v); if (p[1] > 3 && p[1] < SEA_Y - 5 && !occ[tidx(p[0] | 0, p[1] | 0)]) { fill((p[0] | 0) - 1, (p[1] | 0) - 2, 3, 3, GT.PARK); const o = { k: 'house', w: 84, v: (R() * 1e6) | 0, g: 1 + (n % 3), gt: id }; addObj(p[0] * T, p[1] * T, o); lightAt(p[0] * T, p[1] * T - 40, o); } }
     const c = cfg.P(13, 10); W.labels.push({ x: c[0] * T, y: c[1] * T, text: t.name, town: id });
     W.towns[id] = { x: c[0] * T, y: c[1] * T };
     return cfg.P(gate[0], gate[1]);
@@ -331,7 +358,35 @@ function genWorld() {
   const southHw = road('Pomelo Road', 'hw', [join(eastLane, 95, 121), [95, 150], gPomelo], 4);
   const Sg = cityNode(116, 126);
   const ringS = road('South Ring', 'rd', [Sg, [118, 134], [150, 139], [188, 130], join(seRoad, 204, 114)], 8);
-  ringE.cuts.push({ s: ringE.len, pos: null }); void depotLane; void forest; void southHw; void ringS;
+  ringE.cuts.push({ s: ringE.len, pos: null }); void depotLane; void forest; void southHw;
+  // ---- the Plum Line: a railway from a goods yard on the South Ring, over the river and round to Plumstead
+  {
+    const rp = densify(fillet([[108.5, 142], [231.5, 142], [231.5, 102.5]], 7), 0.6).map(q => ({ x: q[0] * T, y: q[1] * T })), cum = [0];
+    for (let i = 1; i < rp.length; i++) cum.push(cum[i - 1] + Math.hypot(rp[i].x - rp[i - 1].x, rp[i].y - rp[i - 1].y));
+    W.rail = { pts: rp, cum, len: cum[cum.length - 1], gates: [] };
+    for (const q of rp) { const tx = Math.round(q.x / T), ty = Math.round(q.y / T); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) mark(tx + dx, ty + dy, 2); }
+    fill(109, 137, 10, 4, GT.YARD); fill(117, 135, 3, 3, GT.YARD);
+    addObj(113.5 * T, 141.2 * T, { k: 'station', t: 'yard' }); addObj(229.4 * T, 105 * T, { k: 'station', t: 'halt' });
+    W.lights.push({ x: 113.5 * T, y: 140 * T, r: 40 }, { x: 229.4 * T, y: 104 * T, r: 34 });
+    cut(ringS, 119.5, 135, n => { W.term.rail = n; });
+    W.labels2 = [{ x: 113.5 * T, y: 138 * T, text: MP.yard }];
+  }
+  // ---- the quay on the river, just above the bridge that lifts, and a jetty at each town by the sea
+  {
+    let qi = 0, bd = 1e18; W.river.forEach((q, i) => { const d = Math.abs(q.y - 131.6 * T); if (d < bd) { bd = d; qi = i; } });
+    const q0 = W.river[qi], down = W.river.slice(qi).filter(q => q.y < (SEA_Y + 0.5) * T), leg = (a, b) => down.concat(a.map(q => ({ x: q[0] * T, y: q[1] * T })), b.map(q => ({ x: q[0] * T, y: q[1] * T })));
+    const path = pts => { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)); return { pts, cum, len: cum[cum.length - 1] }; };
+    W.sea = { quay: { x: q0.x - 1.2 * T, y: q0.y }, boat: path(leg([[148, 184.5], [143, 187.6]], [[106, 187.6], [101.5, 184.8]])), ship: path(leg([[150.5, 184.5], [156, 187.4]], [[210, 187.4], [215.5, 184.6]])) };
+    addObj(q0.x - 2.5 * T, q0.y + 0.9 * T, { k: 'quay' }); fill(Math.round(q0.x / T) - 6, 130, 4, 3, GT.YARD);
+    addObj(101.5 * T, 182.9 * T, { k: 'jetty' }); addObj(215.5 * T, 182.7 * T, { k: 'jetty' });
+    W.lights.push({ x: q0.x - 2.5 * T, y: q0.y, r: 36 });
+    cut(ringS, q0.x / T - 5, 135.4, n => { W.term.boat = n; W.term.ship = n; });
+    if (MP.bay) {                                                          // the harbour ferry, a second light, and boats at anchor
+      W.ferry = path([[138.5, 171], [150, 174], [190, 174], [201.5, 170.5]].map(q => ({ x: q[0] * T, y: q[1] * T })));
+      addObj(137.4 * T, 170 * T, { k: 'jetty', v: 1 }); addObj(202.6 * T, 169.6 * T, { k: 'jetty', v: 1 }); addObj(206 * T, 173.5 * T, { k: 'lighthouse' });
+      for (let i = 0; i < 9; i++) { const x = 146 + R() * 48, y = 160 + R() * 9; if (tileAt(x | 0, y | 0) === GT.WATER) addObj(x * T, y * T, { k: 'boat', v: i }); }
+    }
+  }
 
   // ---- farms
   const barnCols = ['#c8483a', '#a8563a', '#b84a4a', '#8a5a7a', '#4f7f98', '#c8483a'];
@@ -373,8 +428,9 @@ function genWorld() {
   addObj(126 * T, (SEA_Y - 1.4) * T, { k: 'lighthouse' });
   for (let i = 0; i < 6; i++) addObj((84 + i * 7 + R() * 2) * T, (SEA_Y + 2.5 + R() * 3.5) * T, { k: 'boat', v: i });
   for (let i = 0; i < 34; i++) { const x = 6 + R() * 244, y = SEA_Y - 2.6 + R() * 1.6; if (tileAt(x | 0, y | 0) === GT.SAND && !occ[tidx(x | 0, y | 0)]) addObj(x * T, y * T, { k: 'palm' }); }
-  for (const [hx, hy, n] of [[30, 124, 4], [150, 26, 3], [224, 106, 4], [70, 140, 3], [176, 146, 3], [60, 44, 3], [236, 128, 3]]) for (let k = 0; k < n; k++) { const x = hx + (k % 2) * 4 + R(), y = hy + ((k / 2) | 0) * 4 + R(); if (!occ[tidx(x | 0, y | 0)] && tileAt(x | 0, y | 0) !== GT.WATER) { fill((x | 0) - 1, (y | 0) - 2, 3, 3, GT.PARK); addObj(x * T, y * T, { k: 'house', w: 84, v: (R() * 1e6) | 0 }); lightAt(x * T, y * T - 40); } }
-  for (const [x, y, k] of [[48, 70, 'windmill'], [150, 50, 'windmill'], [240, 20, 'castle'], [20, 150, 'windmill'], [170, 172, 'windmill'], [46, 57, 'camp'], [219, 48, 'camp']]) if (!occ[tidx(x, y)]) { addObj(x * T, y * T, { k }); mark(x, y, 2); mark(x - 1, y, 2); mark(x + 1, y, 2); }
+  for (const [hx, hy, n] of [[30, 124, 4], [150, 26, 3], [224, 106, 4], [70, 140, 3], [176, 149, 3], [60, 44, 3], [236, 128, 3]]) for (let k = 0; k < n; k++) { const x = hx + (k % 2) * 4 + R(), y = hy + ((k / 2) | 0) * 4 + R(); if (!occ[tidx(x | 0, y | 0)] && tileAt(x | 0, y | 0) !== GT.WATER) { fill((x | 0) - 1, (y | 0) - 2, 3, 3, GT.PARK); addObj(x * T, y * T, { k: 'house', w: 84, v: (R() * 1e6) | 0 }); lightAt(x * T, y * T - 40); } }
+  for (const [x, y, k] of [[48, 70, 'windmill'], [150, 50, 'windmill'], [240, 20, 'castle'], [20, 150, 'windmill'], [170, 172, 'windmill'], [46, 57, 'camp'], [244, 60, 'camp']]) if (!occ[tidx(x, y)] && tileAt(x, y) !== GT.WATER) { addObj(x * T, y * T, { k }); mark(x, y, 2); mark(x - 1, y, 2); mark(x + 1, y, 2); }
+  if (MP.bay) W.hill = (x, y) => smooth01((118 - y / T) / 80) * 0.7 + vnoise(x / T / 24, y / T / 24, 5) * 0.5;
 
   // ---- turn every stretch of road into junctions and the edges between them
   const nodeAt = new Map();
@@ -393,6 +449,7 @@ function genWorld() {
         pts[0] = { x: W.nodes[prev].x, y: W.nodes[prev].y }; pts[pts.length - 1] = { x: W.nodes[id].x, y: W.nodes[id].y };
         let len = 0; for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
         const e = { id: W.edges.length, a: prev, b: id, pts, len, cls: sg.cls, hw: rp.hw * T, spd: rp.spd, rank: rp.rank, name: sg.name, city: !!sg.lat && !sg.lat.town, town: sg.lat ? sg.lat.town : null, bridge: !!sg.bridge, closed: 0, slow: 1, oneway: false, lanes: null };
+        if (W.hill) { const st = Math.abs(W.hill(pts[0].x, pts[0].y) - W.hill(pts[pts.length - 1].x, pts[pts.length - 1].y)) / Math.max(4, len / T); e.steep = st > 0.011 ? 1 : 0; }
         W.edges.push(e);
         W.nodes[prev].adj.push({ to: id, e: e.id, dir: 0 }); W.nodes[id].adj.push({ to: prev, e: e.id, dir: 1 });
       }
@@ -409,6 +466,24 @@ function genWorld() {
   { const p = cityP(CITY.round[0], CITY.round[1]); buildRoundabout(nodeAt.get(Math.round(p[0] * 8) + ',' + Math.round(p[1] * 8))); }
   junctions();
   buildLanes();
+  {
+    const hit = (a, b, c, d) => { const rx = b.x - a.x, ry = b.y - a.y, sx = d.x - c.x, sy = d.y - c.y, den = rx * sy - ry * sx; if (Math.abs(den) < 1e-9) return null; const t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / den, u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? { x: a.x + rx * t, y: a.y + ry * t, t } : null; };
+    const addGate = (e, g) => { g.e = e.id; g.shut = 0; g.up = 0; g.id = W.gates.length; W.gates.push(g); e.gate = g; for (const l of e.lanes) if (l) { let bd = 1e18, br = 0; for (let i = 0; i < l.pts.length - 1; i++) { const a = l.pts[i], b = l.pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1, t = clamp(((g.x - a.x) * dx + (g.y - a.y) * dy) / L2, 0, 1), d = Math.hypot(a.x + dx * t - g.x, a.y + dy * t - g.y); if (d < bd) { bd = d; br = a.rem - Math.sqrt(L2) * t; } } l.gate = g; l.gateRem = br; } };
+    const rl = W.rail;
+    for (const e of W.edges) for (let i = 0; i < e.pts.length - 1 && !e.gate; i++) for (let k = 0; k < rl.pts.length - 1; k++) {
+      const h = hit(e.pts[i], e.pts[i + 1], rl.pts[k], rl.pts[k + 1]); if (!h) continue;
+      const g = { k: 'rail', x: h.x, y: h.y, a: Math.atan2(e.pts[i + 1].y - e.pts[i].y, e.pts[i + 1].x - e.pts[i].x), s: rl.cum[k] + Math.hypot(h.x - rl.pts[k].x, h.y - rl.pts[k].y), hw: e.hw };
+      addGate(e, g); rl.gates.push(g); break;
+    }
+    // where the railway itself crosses the river
+    for (let k = 0; k < rl.pts.length - 1 && !rl.rb; k++) { const q = rl.pts[k]; if (tileAt((q.x / T) | 0, (q.y / T) | 0) === GT.WATER && q.y < (SEA_Y - 3) * T) { let k1 = k; while (k1 < rl.pts.length - 1 && tileAt((rl.pts[k1].x / T) | 0, (rl.pts[k1].y / T) | 0) === GT.WATER) k1++; rl.rb = { k0: Math.max(0, k - 2), k1: Math.min(rl.pts.length - 1, k1 + 2) }; } }
+    const dn = W.sea.boat;
+    for (const e of W.edges) if (e.bridge && !e.gate && e.name === 'South Ring') for (let i = 0; i < e.pts.length - 1 && !e.gate; i++) for (let k = 0; k < dn.pts.length - 1; k++) {
+      const h = hit(e.pts[i], e.pts[i + 1], dn.pts[k], dn.pts[k + 1]); if (!h) continue;
+      const g = { k: 'lift', x: h.x, y: h.y, a: Math.atan2(e.pts[i + 1].y - e.pts[i].y, e.pts[i + 1].x - e.pts[i].x), s: dn.cum[k] + Math.hypot(h.x - dn.pts[k].x, h.y - dn.pts[k].y), hw: e.hw };
+      addGate(e, g); W.lift = g; break;
+    }
+  }
   // the bus loops: a list of stops each, with a shelter at every one
   W.bus = [];
   const cityAddr = W.addr.filter(n => { const nd = W.nodes[n]; return nd.x > 50 * T && nd.x < 190 * T && nd.y > 40 * T && nd.y < 128 * T; });

@@ -93,7 +93,8 @@ function bakeChunk(L, cx, cy) {
   }
   // the beach and the sea, then the river as one smooth ribbon running down into it
   runs((t, x, y) => (t === 3 || t === 7) && y >= beach, t => GP[t][0]);
-  const rb = W.riverBox || (W.riverBox = (() => { let a = 1e9, b = -1e9; for (const p of W.river) { a = Math.min(a, p.x); b = Math.max(b, p.x); } return [a - 220, b + 220]; })());
+  paintBay(g, 0, tx0, ty0, tx1, ty1, beach);
+  const rb = (W.riverBox && W.riverBox.m === W.map && W.riverBox) || (W.riverBox = Object.assign((() => { let a = 1e9, b = -1e9; for (const p of W.river) { a = Math.min(a, p.x); b = Math.max(b, p.x); } return [a - 220, b + 220]; })(), { m: W.map }));
   if (X1 > rb[0] && X0 < rb[1]) {
     const path = () => { g.beginPath(); let on = false; for (const p of W.river) { if (p.y < Y0 - 500 || p.y > Y1 + 500) { on = false; continue; } if (!on) { g.moveTo(p.x, p.y); on = true; } else g.lineTo(p.x, p.y); } };
     g.lineCap = 'butt';
@@ -103,11 +104,12 @@ function bakeChunk(L, cx, cy) {
     path(); g.strokeStyle = 'rgba(255,255,255,.13)'; g.lineWidth = 2.1 * T; g.stroke();
     g.lineCap = 'round';
   }
+  paintBay(g, 1, tx0, ty0, tx1, ty1, beach);
   // farm yards, orchards and the depot's lot
   runs(t => t === 4 || t === 5 || t === 9 || t === 12, (t, x, y) => t === 9 && L <= 3 ? (shadeAt(x, y) === 1 ? '#98cc6b' : GP[9][0]) : GP[t][0]);
   if (L <= 2 && ty1 > SEA_Y - 5) {                                                   // the shore
     g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 5; g.beginPath();
-    for (let x = X0 - 20; x <= X1 + 20; x += 20) { const y = SEA_Y * T + Math.sin(x / 70) * 5; if (x === X0 - 20) g.moveTo(x, y); else g.lineTo(x, y); } g.stroke();
+    for (let x = X0 - 20; x <= X1 + 20; x += 20) { const y = SEA_Y * T + Math.sin(x / 70) * 5; if (x === X0 - 20 || tileAt((x / T) | 0, SEA_Y - 4) === 3) g.moveTo(x, y); else g.lineTo(x, y); } g.stroke();
     g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 3;
     for (let y = SEA_Y + 1; y < Math.min(MH, ty1); y++) for (let x = tx0; x < tx1; x++) if (hash2(x, y, 81) < 0.16) { const wx = (x + 0.2) * T, wy = (y + 0.5) * T; g.beginPath(); g.moveTo(wx, wy); g.quadraticCurveTo(wx + 9, wy - 5, wx + 18, wy); g.stroke(); }
   }
@@ -126,6 +128,7 @@ function bakeChunk(L, cx, cy) {
   }
   for (const f of W.fields) if (f.x0 < tx1 && f.x0 + f.w > tx0 && f.y0 < ty1 && f.y0 + f.h > ty0) paintField(g, f, L);
   paintRoads(g, L, X0, Y0, X1, Y1);
+  paintExtras(g, L, X0, Y0, X1, Y1);
   if (L <= 3 && tx0 < LX0 + LW && tx1 > LX0 && ty0 < LY0 + LH && ty1 > LY0) paintLot(g, L);
   // things that stand on the ground, back to front
   const list = [], b0x = Math.floor((X0 - 150) / T / BUCKET), b1x = Math.floor((X1 + 150) / T / BUCKET), b0y = Math.floor((Y0 - 30) / T / BUCKET), b1y = Math.floor((Y1 + 350) / T / BUCKET);
@@ -134,6 +137,7 @@ function bakeChunk(L, cx, cy) {
   for (const ob of list) {
     const o = ob.o, k = o.k;
     if (L >= 3 && (k === 'bench' || k === 'lamp' || k === 'rock' || k === 'bush' || k === 'parked' || k === 'sign' || k === 'stopsign' || k === 'yieldsign' || k === 'busstop' || k === 'cactus')) continue;
+    if (o.g && !grown(o)) { if (L <= 3) drawSprite(g, scenerySprite({ k: o.g === (o.gt ? (S.tgrow[o.gt] || 0) : S.grow) + 1 ? 'site' : 'lot', w: o.w, v: o.v % 6 }), ob.x, ob.y); continue; }   // a lot the town has not grown into yet
     if (k === 'house' || k === 'block' || k === 'cust') {
       if (L <= 1) { const sp = buildingSprite(o); drawSprite(g, sp, ob.x, ob.y); sp.c.width = sp.c.height = 0; }
       else { g.save(); g.translate(ob.x, ob.y); drawBuilding(g, o); g.restore(); }
@@ -308,8 +312,12 @@ function drawFx(ctx, dt) {
 const inView = (x, y, m) => { const V = R.view; return x > V.x0 - m && x < V.x1 + m && y > V.y0 - m && y < V.y1 + m; };
 function drawVeh(ctx, v, k) {
   const small = v.kind === 'bike' || v.kind === 'trike' || v.kind === 'scooter', w = v.w;
-  const sp = vehSprite(v.kind, small ? (w ? PROD[w.head].col : '#e8c8a0') : (v.own === 'farm' ? v.col : v.mine ? null : v.col), v.mine, small && w && !w.out);
-  ctx.save(); ctx.translate(v.x, v.y); ctx.rotate(v.a); if (k !== 1) ctx.scale(k, k);
+  const mod = w && w.mods && !small ? (w.mods.fr ? 'f' : '') + (w.mods.ev ? 'e' : '') : '';
+  const sp = vehSprite(v.kind, small ? (w ? PROD[w.head].col : '#e8c8a0') : (v.own === 'farm' ? v.col : v.mine ? null : v.col), v.mine, small && w && !w.out, mod);
+  if (v.pull > 0 || v.pk > 0) v.pk = clamp((v.pk || 0) + (v.pull > 0 ? 0.07 : -0.05), 0, 1);                  // tucked in to the kerb for the ambulance
+  const pk = (v.pk || 0) * 11;
+  if (v.siren) drawSiren(ctx, v);
+  ctx.save(); ctx.translate(v.x - Math.sin(v.a) * pk, v.y + Math.cos(v.a) * pk); ctx.rotate(v.a); if (k !== 1) ctx.scale(k, k);
   ctx.drawImage(sp.c, -sp.ax, -sp.ay, sp.w, sp.h);
   ctx.restore();
 }
@@ -334,7 +342,7 @@ function drawVehicles(ctx) {
 }
 function drawPeds(ctx) {
   const z = CAM.z; if (z < 0.2) return;
-  for (const p of PEDS) { if (!inView(p.x, p.y, 40)) continue; if (z > 0.42) drawFigure(ctx, p, 1); else drawFigureDot(ctx, p, 1); }
+  for (const p of PEDS) { if (!inView(p.x, p.y, 40)) continue; if (z > 0.42) { drawFigure(ctx, p, 1); if (R.wet > 0.3 && (p.id % 5)) drawBrolly(ctx, p); } else drawFigureDot(ctx, p, 1); }
 }
 // a set of lights for every road into a junction, standing at its stop line
 function drawSignals(ctx) {
@@ -493,6 +501,7 @@ function drawWarehouse(ctx) {
     ctx.fillStyle = '#dbe6ea'; ctx.fillRect(bx0, by0, 3 * T, bh);
     ctx.fillStyle = '#f5e7ad'; ctx.fillRect(bx0 + bw - 3 * T, by0, 2 * T, bh);
     ctx.fillStyle = 'rgba(61,42,31,.06)'; for (let r = 0; r < L.rows; r++) ctx.fillRect(bx0 + 3 * T, by0 + 2 * r * T, bw - 6 * T, T);
+    drawColdRoom(ctx, bx0, by0, bw);
     if (z > 0.3) {
       ctx.strokeStyle = 'rgba(232,170,42,.75)'; ctx.lineWidth = 2.2; ctx.beginPath();
       ctx.moveTo(bx0 + 3 * T, by0); ctx.lineTo(bx0 + 3 * T, by0 + bh); ctx.moveTo(bx0 + bw - 3 * T, by0); ctx.lineTo(bx0 + bw - 3 * T, by0 + bh); ctx.moveTo(bx0 + bw - T, by0); ctx.lineTo(bx0 + bw - T, by0 + bh); ctx.stroke();
@@ -583,7 +592,7 @@ function drawWorker(ctx, w) {
   const z = CAM.z, roofed = R.roofA > 0.6 && !w.lead && inside(...tileOf(w.x, w.y)) || (R.roofA > 0.6 && w.lead);
   if (roofed) return;
   const x = w.x, y = w.y; w.x += w.ox; w.y += w.oy;
-  w.gear = (w.role === 'recv' || w.role === 'pick') ? Math.min(3, upLv(w.role + '_carry')) : (w.carry && w.carry.n > 3 ? 1 : 0);
+  w.gear = (w.role === 'recv' || w.role === 'pick') ? Math.min(5, upLv(w.role + '_carry')) : (w.carry && w.carry.n > 3 ? 1 : 0);
   if (!w.moving) w.bob += 0.016;
   if (z > 0.3) drawFigure(ctx, w, 1); else if (z > 0.1) drawFigureDot(ctx, w, clamp(0.26 / z, 1, 2));
   if (R.sel === w && z > 0.3) { ctx.strokeStyle = 'rgba(248,208,72,.95)'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.ellipse(w.x, w.y, 13, 5.5, 0, 0, TAU); ctx.stroke(); }
@@ -665,7 +674,7 @@ function drawMarkers(ctx) {
         bubble(ctx, c.x, top, 'gift', { ring: late ? 1 : left, ringCol: late ? '#d8463a' : '#f5a020', bob: true, bg: late ? '#ffd8d0' : '#ffe9a0', badge: o.lines.some(l => l.ld > 0) ? '✓' : late ? '!' : '★', badgeCol: late ? '#d8463a' : '#f5a020', k: 1.25 });
       } else if (o) {
         const left = (o.due - S.t) / (o.due - o.t0), late = left <= 0, onway = o.lines.some(l => l.ld > 0);
-        bubble(ctx, c.x, top, o.lines[0].p, { ring: late ? 1 : left, ringCol: late ? '#d8463a' : left < 0.3 ? '#e8843a' : '#5aa335', bob: true, bg: late ? '#ffd8d0' : '#fbf3df', badge: onway ? '✓' : late ? '!' : null, badgeCol: onway ? '#5aa335' : '#d8463a', k: o.bump ? 1 + o.bump * 0.1 : 1 });
+        bubble(ctx, c.x, top, o.lines[0].p, { ring: late ? 1 : left, ringCol: late ? '#d8463a' : left < 0.3 ? '#e8843a' : '#5aa335', bob: true, bg: late ? '#ffd8d0' : '#fbf3df', badge: onway ? '✓' : late ? '!' : o.fav ? '♥' : o.so ? '↻' : null, badgeCol: onway ? '#5aa335' : late ? '#d8463a' : o.fav ? '#e85a8a' : o.so ? '#4f7fb8' : '#d8463a', k: o.bump ? 1 + o.bump * 0.1 : 1 });
       } else if (z > 0.2) { const s = iconSprite('heart'), d = clamp(15 / z, 14, 60); ctx.globalAlpha = 0.9; ctx.drawImage(s.c, c.x - d / 2, top - d, d, d); ctx.globalAlpha = 1; }
     } else if (z > 0.11 && custAvail(c.def)) bubble(ctx, c.x, top, 'plus', { k: 0.8, bob: S.coins >= custCost(c.def) });
   }
@@ -685,6 +694,7 @@ function drawMarkers(ctx) {
     const r = 7 / Math.max(0.3, z); ctx.lineWidth = 4 / Math.max(0.3, z); ctx.strokeStyle = 'rgba(61,42,31,.55)'; ctx.beginPath(); ctx.arc(w.veh.x, w.veh.y - 34 / Math.max(0.5, z), r, 0, TAU); ctx.stroke(); ctx.strokeStyle = '#f8d048'; ctx.beginPath(); ctx.arc(w.veh.x, w.veh.y - 34 / Math.max(0.5, z), r, -Math.PI / 2, -Math.PI / 2 + u * TAU); ctx.stroke();
   }
   if (z < 0.2) { const L = RT.L; bubble(ctx, lotX(IX0 + L.W / 2), lotY(IY0 + L.H / 2), 'warehouse', { k: 1.15, bg: '#ffe9a0' }); }
+  drawMarkers2(ctx);
   // whatever is going on in town
   for (const ev of RT.events) { if (!ev.x || ev.k === 'heat' || ev.k === 'cold' || !inView(ev.x, ev.y, 400)) continue; bubble(ctx, ev.x, ev.y - (z > 0.4 ? 70 : 20), EVK[ev.k].icon, { k: 1.1, bg: '#ffe9a0', bob: true, ring: (ev.t1 - S.t) / (ev.t1 - ev.t0), ringCol: EVK[ev.k].road ? '#d8463a' : '#5aa335' }); }
 }
@@ -724,6 +734,8 @@ function render(dt) {
   const lotVis = R.view.x1 > lotX(-2) && R.view.x0 < lotX(LW + 2) && R.view.y1 > lotY(-3) && R.view.y0 < lotY(LH + 2);
   if (lotVis) drawYard(ctx);
   if (z > 0.14) drawSignals(ctx);
+  drawMovers(ctx, dt);
+  drawRoutes(ctx);
   drawVehicles(ctx);
   drawEvents(ctx, dt);
   drawPeds(ctx);
@@ -735,12 +747,13 @@ function render(dt) {
     if (night > 0.05) {
       ctx.setTransform(z * dpr, 0, 0, z * dpr, (CAM.vw / 2 - CAM.x * z) * dpr, (CAM.vh / 2 - CAM.y * z) * dpr);
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = night * 0.62; const gl = glowSprite(), kk = z < 0.12 ? 2.2 : 1;
-      for (const l of W.lights) if (inView(l.x, l.y, 200)) { const r = l.r * 2.6 * kk; ctx.drawImage(gl, l.x - r, l.y - r, r * 2, r * 2); }
+      for (const l of W.lights) if (inView(l.x, l.y, 200) && !(l.o && !grown(l.o))) { const r = l.r * 2.6 * kk; ctx.drawImage(gl, l.x - r, l.y - r, r * 2, r * 2); }
       if (lotVis) { const L = RT.L; for (let x = lotX(IX0 + 1.5); x < lotX(IX0 + L.W); x += 3 * T) for (let y = lotY(IY0 + 1); y < lotY(IY0 + L.H); y += 3 * T) ctx.drawImage(gl, x - 150, y - 150, 300, 300); }
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     }
   }
   { const hot = eventOn('heat'), chill = eventOn('cold'); if (hot || chill) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = hot ? 'rgba(255,186,70,.075)' : 'rgba(120,170,255,.085)'; ctx.fillRect(0, 0, R.cv.width, R.cv.height); } }
+  drawWeather(ctx, dt);
   ctx.setTransform(z * dpr, 0, 0, z * dpr, (CAM.vw / 2 - CAM.x * z) * dpr, (CAM.vh / 2 - CAM.y * z) * dpr);
   drawMarkers(ctx);
   drawFx(ctx, dt);

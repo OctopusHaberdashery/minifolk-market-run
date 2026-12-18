@@ -61,6 +61,12 @@ canvas#game{position:fixed;top:0;right:0;bottom:0;left:0;display:block;touch-act
   font-weight:900;font-size:1.05rem;box-shadow:0 .2rem 0 var(--ink),0 .3rem .6rem var(--shadow);white-space:nowrap}
 .pill .ico{width:1.8rem;height:1.8rem}
 .pill.coins{min-width:7.5rem}
+.pill.wx{cursor:pointer;padding-right:.6rem}
+.pill.wx .n{font-size:.9rem}
+@media(max-width:620px){.pill.wx .n{display:none}.pill.wx{padding:.15rem .2rem}}
+.cell .sw{display:block;width:2.4rem;height:1.5rem;margin:0 auto .15rem;border:2px solid var(--ink);border-radius:.4rem}
+.cell.dim{opacity:.55}
+.bar.wear i{background:#e8843a}
 .goal{flex:1;max-width:30rem;margin:0 auto;background:var(--paper);border:2px solid var(--ink);border-radius:1rem;padding:.3rem .6rem;box-shadow:0 .2rem 0 var(--ink),0 .3rem .6rem var(--shadow);cursor:pointer}
 .goal .gt{display:flex;align-items:center;gap:.4rem;font-weight:900;font-size:.9rem}
 .goal .gt .ico{width:1.5rem;height:1.5rem}
@@ -322,12 +328,13 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
   </div>
   <div class="menu" id="mainMenu"></div>
 </div>
-<div class="ver">v0.2</div>
+<div class="ver">v0.3</div>
 
 <div id="hud" class="hidden">
   <div class="topbar">
     <div class="pill coins" id="hCoins"></div>
     <div class="pill" id="hOrders"></div>
+    <div class="pill wx" id="hWx"></div>
     <div class="goal" id="hGoal"></div>
     <button class="btn iconbtn" id="hMenu"></button>
   </div>
@@ -376,10 +383,13 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
 <script src="js/sim.js"></script>
 <script src="js/traffic.js"></script>
 <script src="js/events.js"></script>
+<script src="js/more.js"></script>
 <script src="js/figure.js"></script>
 <script src="js/render.js"></script>
+<script src="js/render2.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/ui2.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

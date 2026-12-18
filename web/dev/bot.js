@@ -48,6 +48,10 @@ function botOptions() {
     const hs = haulersOf(t.id); if (hs.length < HAUL_MAX) add('hauler', haulCost(t, hs.length), () => buyHauler(t.id));
     for (const w of hs) if ((w.hl || 0) < HAUL_CAP.length - 1) add('haulup', haulUpCost(t, w.hl || 0), () => upHauler(w.id));
   }
+  // added in 0.3: the garage and the lines out of town
+  if (MECH[S.mech] && S.level >= MECH[S.mech].lvl) add('mech', MECH[S.mech].cost, () => hireMech());
+  for (const ln of LINES) { if (!lineOpen(ln.id)) { if (lineAvail(ln)) add('line', ln.fee, () => openLine(ln.id)); } else if (S.lines[ln.id].lv < LINE_CAP.length - 1) add('lineup', lineUpCost(ln, S.lines[ln.id].lv), () => upLine(ln.id)); }
+  for (const w of workersOf('drive')) for (const k in MODS) if (modAvail(w, k)) add('mod', modCost(w, k), () => buyMod(w.id, k));
   return out;
 }
 // What is holding the company up, as running averages: orders waiting on a picker, on a driver, on stock of each
@@ -83,6 +87,10 @@ function botWeight(o) {
   if (k === 'expand') return 0.8;
   if (k === 'grade') return 0.9;
   if (k === 'hauler' || k === 'haulup') return 0.5 + 2 * NEED.drive;
+  if (k === 'mech') return 2.5;
+  if (k === 'line') return 1.6;
+  if (k === 'lineup') return 0.5;
+  if (k === 'mod') return 0.8;
   return 1;                                                                             // office improvements and the rest
 }
 // one decision; true if something was bought
@@ -110,7 +118,7 @@ function botRun(hours, dt, quiet) {
   const end = S.playTime + hours * 3600; let think = 0, lastLv = S.level;
   while (S.playTime < end && S.level < LEVEL_MAX) {
     update(dt); EV.length = 0;
-    think -= dt; if (think <= 0) { think = 1.5; botSense(); for (let i = 0; i < 6 && botThink(); i++); }
+    think -= dt; if (think <= 0) { think = 1.5; botSense(); for (let i = 0; i < 6 && botThink(); i++); if (!S.mech) serviceAll(); if (S.playTime > (BOT.slotT || 0)) { BOT.slotT = S.playTime + 600; if (reslot()) BOT.buys.reslot = (BOT.buys.reslot || 0) + 1; } }
     if (S.level !== lastLv) { lastLv = S.level; BOT.lvT[S.level] = S.playTime; if (!quiet) console.log(botLine()); }
   }
   return botReport();

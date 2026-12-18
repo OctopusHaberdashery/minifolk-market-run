@@ -1,7 +1,7 @@
 // Minifolk Market Run — the numbers: produce, customers, vehicles, costs and levels.
 'use strict';
 
-const VERSION = '0.2';
+const VERSION = '0.3';
 const T = 48;                      // world units per tile
 const DAY_LEN = 540;               // seconds in a game day
 const SAVE_KEY = s => 'minifolk_market_run_save_' + s;
@@ -108,7 +108,7 @@ const DOORS_MAX = 6;
 const ROLES = {
   recv: { name: 'Receiver', plural: 'Receivers', col: '#4f7fb8', base: 55, grow: 2.05, max: 12, lead: 'Receiving Lead', does: 'Unloads the farm trucks and stocks the racks.' },
   pick: { name: 'Picker', plural: 'Pickers', col: '#5aa335', base: 40, grow: 1.95, max: 16, lead: 'Floor Supervisor', does: 'Picks cases to order and stages them for delivery.' },
-  drive: { name: 'Driver', plural: 'Drivers', col: '#d8463a', base: 70, grow: 2.1, max: 14, lead: 'Dispatcher', does: 'Loads up and delivers around Marigold.' },
+  drive: { name: 'Driver', plural: 'Drivers', col: '#d8463a', base: 70, grow: 2.1, max: 14, lead: 'Dispatcher', does: 'Loads up and delivers around town.' },
 };
 const hireCost = (role, n) => nice(ROLES[role].base * Math.pow(ROLES[role].grow, n - 1));       // n = how many there are now
 const SUP_AT = 5;                  // a lead can be hired once a team has this many
@@ -124,7 +124,7 @@ const VEH = [
   { id: 'scooter', name: 'Scooter & Trailer', cap: 14, speed: 150, cost: 1300, lvl: 4 },
   { id: 'van', name: 'Delivery Van', cap: 30, speed: 172, cost: 14000, lvl: 8 },
   { id: 'box', name: 'Box Truck', cap: 64, speed: 164, cost: 160000, lvl: 12 },
-  { id: 'lorry', name: 'Electric Lorry', cap: 130, speed: 182, cost: 1900000, lvl: 16 },
+  { id: 'lorry', name: 'Long Lorry', cap: 130, speed: 182, cost: 1900000, lvl: 16 },
 ];
 
 // ---------------------------------------------------------------- improvements bought once for the whole company
@@ -147,7 +147,7 @@ const UPG = {
   drive_crates: { group: 'drive', name: 'Folding crates', max: 4, cost: k => nice(700 * Math.pow(6.5, k)), lvl: k => 4 + k * 4, desc: () => 'Every delivery vehicle carries 10% more a step.' },
   satnav: { group: 'drive', name: 'Sat-navs', max: 1, cost: () => 9000, lvl: () => 5, desc: () => 'Every driver hears about closed roads before setting off, Dispatcher or not.' },
   stack: { group: 'depot', name: 'Tidy stacking', max: 4, cost: k => nice(2500 * Math.pow(8, k)), lvl: k => 4 + k * 5, desc: () => 'Every rack holds 12% more a step.' },
-  cool: { group: 'depot', name: 'Cool room', max: 3, cost: k => nice(6000 * Math.pow(11, k)), lvl: k => 6 + k * 6, desc: () => 'Fruit arrives fresher and sells for 8% more a step.' },
+  cool: { group: 'depot', name: 'Cool room', max: 3, cost: k => nice(6000 * Math.pow(11, k)), lvl: k => 6 + k * 6, desc: () => 'Chills the back rows of the floor, one more row a step. Fruit picked from a rack in the cold room sells for 8% more a step.' },
   wash: { group: 'depot', name: 'Wash line', max: 3, cost: k => nice(6500 * Math.pow(11, k)), lvl: k => 7 + k * 6, desc: () => 'Vegetables go out gleaming and sell for 8% more a step.' },
   coffee: { group: 'office', name: 'Break-room coffee', max: 5, cost: k => nice(500 * Math.pow(5, k)), lvl: k => 1 + k * 4, desc: () => 'Everyone in the depot walks 4% faster a step.' },
   tips: { group: 'office', name: 'Service with a smile', max: 5, cost: k => nice(900 * Math.pow(5.5, k)), lvl: k => 3 + k * 4, desc: () => 'On-time tips are 5 points bigger a step (they start at 25%).' },
@@ -156,6 +156,11 @@ const UPG = {
   loyalty: { group: 'office', name: 'Loyalty cards', max: 3, cost: k => nice(8000 * Math.pow(14, k)), lvl: k => 7 + k * 6, desc: () => 'Loyalty stars take 15% fewer on-time orders a step.' },
   spirit: { group: 'office', name: 'Community spirit', max: 3, cost: k => nice(5000 * Math.pow(12, k)), lvl: k => 6 + k * 6, desc: () => 'Big-day orders and town events pay 25% more a step.' },
 };
+// ---- added in 0.3
+Object.assign(UPG, {
+  rain: { group: 'drive', name: 'Rain capes', max: 1, cost: () => 500, lvl: () => 2, desc: () => 'Bicycles, trikes and scooters no longer slow down in the rain.' },
+  night: { group: 'office', name: 'Night crew', max: 3, cost: k => nice(2500 * Math.pow(13, k)), lvl: k => 3 + k * 6, desc: () => 'While the game is closed the night crew keeps trading for up to 8 hours, at 3% of your daytime takings. Each step adds another 3%.' },
+});
 for (const k in UPG) { UPG[k].id = k; if (UPG[k].tiers) UPG[k].max = UPG[k].tiers.length - 1; }
 
 // ---------------------------------------------------------------- customers
@@ -308,4 +313,40 @@ const NAMES = ['Pip', 'Dot', 'Bram', 'Wren', 'Juno', 'Moss', 'Tilly', 'Bix', 'Od
 const LX0 = 77, LY0 = 95, LW = 38, LH = 18;       // the lot
 const GATE_N = s => IX0 + STAGES[s].w + 4.2;       // the delivery gate onto the street behind the depot, in lot tiles
 const IX0 = 7, IY0 = 2;                           // where the inside starts, in lot tiles
+
+// ---------------------------------------------------------------- added in 0.3
+// the town grows as its traders do well: a point for every customer signed and every loyalty star
+const GROW_AT = [0, 5, 12, 22, 36, 54, 76, 104, 140];
+const TOWN_GROW = [0, 3, 8, 16];
+const WXK = {
+  clear: { name: 'Clear skies', icon: 'sun', w: 10, say: 'The sky has cleared.' }, cloud: { name: 'Cloudy', icon: 'cloud', w: 5, say: 'Clouds are rolling in.' },
+  rain: { name: 'Rain', icon: 'rain', w: 4, say: 'It has started to rain. Bikes and scooters take it steady.' }, storm: { name: 'Thunderstorm', icon: 'storm', w: 1, say: 'A thunderstorm! Everything on the road slows down.' },
+  fog: { name: 'Morning mist', icon: 'fog', w: 2, say: 'Mist is lying over the river this morning.' },
+};
+// the company's colours. need: scrapbook pages filled before the paint shop offers it
+const LIV = { id: 'gold', a: '#f2b83a', b: '#4f9a30' };
+const LIVERIES = [
+  { id: 'gold', name: 'Marigold Gold', a: '#f2b83a', b: '#4f9a30', need: 0 }, { id: 'green', name: 'Orchard Green', a: '#5aa335', b: '#fbf3df', need: 0 }, { id: 'red', name: 'Tomato Red', a: '#d8463a', b: '#fbf3df', need: 0 },
+  { id: 'blue', name: 'Blueberry', a: '#4f7fb8', b: '#f8d048', need: 4 }, { id: 'plum', name: 'Sugar Plum', a: '#8a5a9a', b: '#f4d8b0', need: 8 }, { id: 'mint', name: 'Garden Mint', a: '#8fd0b0', b: '#3a6a5a', need: 12 },
+  { id: 'cream', name: 'Clotted Cream', a: '#f4ecd8', b: '#d8463a', need: 16 }, { id: 'ink', name: 'Liquorice', a: '#4a5564', b: '#f2b83a', need: 20 },
+];
+// other ways to a far town than a truck all the way. A line carries whatever the town's own trucks bring to its yard.
+const LINES = [
+  { id: 'boat', town: 'pomelo', name: 'River barge', veh: 'barge', lvl: 10, fee: 70000, from: 'Marigold Quay', blurb: 'Down the river and along the coast to the harbour. Slow, but it swallows a mountain of cases.' },
+  { id: 'rail', town: 'plum', name: 'Goods train', veh: 'loco', lvl: 14, fee: 1600000, from: 'the goods yard', blurb: 'Wagons on the back of the Plum Line train. It leaves on the dot, full or not.' },
+  { id: 'ship', town: 'saffron', name: 'Coaster', veh: 'coaster', lvl: 23, fee: 70000000, from: 'Marigold Quay', blurb: 'A little ship that rounds the point to the resort jetty.' },
+];
+const LINE = {}, LINE_OF = {}; LINES.forEach(l => { LINE[l.id] = l; LINE_OF[l.town] = l; });
+const LINE_CAP = [240, 400, 650, 1000];
+const lineUpCost = (ln, lv) => nice(ln.fee * 0.6 * Math.pow(3.2, lv));
+const LINE_ORDERS = 1.5;                      // a town on a line orders this much more
+// the garage
+const MECH = [{ cost: 12000, lvl: 6, name: 'Mechanic' }, { cost: 700000, lvl: 14, name: 'Master mechanic' }];
+const WEAR_DIST = 420000;                     // how far a motor runs before it wants a service
+const MODS = {
+  fr: { name: 'Fridge unit', icon: 'snow', lvl: 9, base: 5000, grow: 1.9, desc: 'Fruit off this vehicle arrives 6% fresher, and sells for that much more.' },
+  ev: { name: 'Electric drive', icon: 'bolt', lvl: 13, base: 50000, grow: 2.1, desc: 'Never needs a service, and is 6% quicker.' },
+};
+const KNOW_AT = 8;                            // drops before a driver knows a customer's door
+const NIGHT_HOURS = 8, NIGHT_SHARE = 0.03;
 ;(window.__stage = window.__stage || []).push('data.js loaded');

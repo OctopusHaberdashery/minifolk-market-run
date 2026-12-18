@@ -55,7 +55,8 @@ function crosses(v, lane, turn, o) {
 }
 // may this vehicle, `line` away from the stop line at the end of `lane`, go on into the junction and out along `nl`?
 function junctionMay(v, lane, nl, n, turn, line) {
-  if (v.go === lane.id) return true;
+  if (v.go === lane.id || v.siren) return true;
+  if (n.amb > S.t && line < 90) { v.wait = 'red'; return false; }                              // the ambulance is coming through
   if (n.hold && line < 80 && !W.edges[lane.e].closed) { v.wait = 'red'; return false; }       // a parade is going by
   let ctl = n.ctl; if (ctl === 'signal' && n.fail) ctl = 'allway';
   if (ctl === 'none' || line > 80) return true;
@@ -108,14 +109,21 @@ function vehStep(v, dt) {
   const r = v.route; if (!r) { v.v = 0; return; }
   let p = r[v.ri], dx = p.x - v.x, dy = p.y - v.y, d = Math.hypot(dx, dy);
   let vmax = v.vmax * (p.spd || 1) * (RT.wx || 1);
+  if (v.pull > 0) { v.pull -= dt; vmax *= 0.1; }                                       // pulled in to let the ambulance by
   let free = 1e9, tail = d; v.wait = '';
   for (let i = v.ri; i < r.length - 1 && tail < 220; i++) tail += Math.hypot(r[i + 1].x - r[i].x, r[i + 1].y - r[i].y);
   if (v.ek) {
     const lane = W.lanes[v.ek], e = W.edges[lane.e];
     if (e.closed) vmax *= 0.45; else if (e.slow > 1) vmax /= e.slow;
+    if (e.steep && v.mine && v.len < 50) vmax *= 0.7;                                    // a hill is hard work on a bicycle
     const list = EK.get(v.ek);
     let lead = null;
-    if (list && list.length > 1) for (const o of list) if (o !== v && (o.rem < v.rem || (o.rem === v.rem && o.id < v.id))) { const gap = v.rem - o.rem - (v.len + o.len) / 2 - 10; if (gap < free) { free = gap; lead = o; } }
+    if (list && list.length > 1) for (const o of list) if (o !== v && !(v.siren && o.pull > 0) && (o.rem < v.rem || (o.rem === v.rem && o.id < v.id))) { const gap = v.rem - o.rem - (v.len + o.len) / 2 - 10; if (gap < free) { free = gap; lead = o; } }
+    // a level crossing with its barriers down, or a bridge lifted for a boat
+    if (lane.gate && lane.gate.shut && !v.siren) {
+      const g = lane.gate, gap = v.rem - lane.gateRem - v.len * 0.5 - (g.k === 'lift' ? 150 : 46);
+      if (gap > -16 && gap < free) { free = Math.max(0, gap); lead = null; v.wait = 'red'; if (v.mine && gap < 30 && v.v < 4) S.stats[g.k === 'lift' ? 'bridge' : 'xing'] = 1; }
+    }
     if (v.rem <= lane.len + 1 && v.rem < 170) {
       // the end of this lane is coming up: where next?
       let ei = v.ri; while (ei < r.length - 1 && r[ei + 1].ek === v.ek && r[ei + 1].rem < r[ei].rem) ei++;
@@ -134,7 +142,7 @@ function vehStep(v, dt) {
         if (c.turn !== 's') vmax = Math.min(vmax, v.vmax * (0.42 + 0.58 * clamp(v.rem / 100, 0, 1)));
         // whoever is ahead on the next stretch
         const out = EK.get(nl.id);
-        if (out) for (const o of out) if (o !== v) { const gap = v.rem + c.len + nl.len - o.rem - (v.len + o.len) / 2 - 10; if (gap < free && gap > -o.len) { free = Math.max(gap, 0); lead = o; } }
+        if (out) for (const o of out) if (o !== v && !(v.siren && o.pull > 0)) { const gap = v.rem + c.len + nl.len - o.rem - (v.len + o.len) / 2 - 10; if (gap < free && gap > -o.len) { free = Math.max(gap, 0); lead = o; } }
         if (junctionMay(v, lane, nl, n, c.turn, line)) { if (line < 14) { v.go = lane.id; v.jl = lane.id; v.jt = c.turn; } }
         else free = Math.min(free, line);
       } else v.turn = 's';

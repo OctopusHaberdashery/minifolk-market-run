@@ -4,7 +4,7 @@
 const $ = id => document.getElementById(id);
 
 // ---------------------------------------------------------------- settings
-const SET_DEFAULT = { master: 0.8, music: 0.5, sfx: 0.7, amb: 0.5, quality: 'medium', fps: 60, dayNight: true, showFps: false, uiScale: 1, autosave: 60, keepAwake: true, hints: true, lastSlot: null };
+const SET_DEFAULT = { master: 0.8, music: 0.5, sfx: 0.7, amb: 0.5, quality: 'medium', fps: 60, dayNight: true, weather: true, showFps: false, uiScale: 1, autosave: 60, keepAwake: true, hints: true, lastSlot: null };
 // an iPad's screen is sharp enough to show the difference and its chip quick enough not to mind
 if (/iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) SET_DEFAULT.quality = 'high';
 let SET = Object.assign({}, SET_DEFAULT);
@@ -29,7 +29,7 @@ function applySettings() {
 // ---------------------------------------------------------------- state
 const UI = { panel: null, sig: '', paused: false, inGame: false, lastHud: {}, coin: 0, hintMini: false, outT: {}, alertT: 0, mixT: 0, pdown: false, hush: 0 };
 const vURL = {};
-function vehURL(kind) { if (!vURL[kind]) { const s = vehSprite(kind, kind === 'bike' || kind === 'trike' || kind === 'scooter' ? '#d8463a' : null, true, false); vURL[kind] = s.c.toDataURL(); } return vURL[kind]; }
+function vehURL(kind) { LIVERY = LIV.a; if (!vURL[kind]) { const s = vehSprite(kind, kind === 'bike' || kind === 'trike' || kind === 'scooter' ? '#d8463a' : null, true, false); vURL[kind] = s.c.toDataURL(); } return vURL[kind]; }
 const lvl1 = L => 'Level ' + (L + 1);
 const stars = n => '<span class="mstar">' + '★'.repeat(n) + '<span class="o">' + '★'.repeat(5 - n) + '</span></span>';
 
@@ -104,6 +104,7 @@ function buildHud() {
   $('hGoal').onclick = () => { AUDIO.sfx('click'); openPanel('office', null, 'goals'); };
   $('hCoins').onclick = () => { AUDIO.sfx('click'); openPanel('office', null, 'ledger'); };
   $('hOrders').onclick = () => { AUDIO.sfx('click'); openPanel('orders'); };
+  $('hWx').onclick = wxInfo;
   $('hint').onclick = e => {
     const a = e.target.closest('[data-a]'); if (!a) { if (UI.hintMini) { UI.hintMini = false; UI.lastHud.q = null; } return; }
     AUDIO.sfx('click');
@@ -152,6 +153,7 @@ function updateHud(dt) {
     }
   }
   updateHint(q);
+  updateHud2(L, dt);
   UI.alertT -= dt; if (UI.alertT <= 0) { UI.alertT = 1; updateAlerts(); }
   UI.mixT -= dt; if (UI.mixT <= 0) { UI.mixT = 0.3; updateMix(); }
 }
@@ -198,7 +200,7 @@ function morningPost() {
   S.streak = S.gift === day(Date.now() - 864e5) ? Math.min(7, (S.streak || 0) + 1) : 1; S.gift = today;
   const prize = nice(WL(S.level) * (0.1 + 0.03 * S.streak) + 30);
   S.coins += prize; S.stats.earned += prize; AUDIO.sfx('quest'); saveGame();
-  modal(`<div class="burst">${iconImg('post', 'xl')}</div><h2>The morning post</h2><p class="p">A thank-you card from the Marigold traders, with ${iconImg('coin', 'sm')}<b>${fmt(prize)}</b> tucked inside.<br><br>${S.streak > 1 ? `That is <b>${S.streak} mornings</b> in a row${S.streak >= 7 ? ', as big as the envelope gets' : ', and it gets a little fatter each day'}.` : 'Come back tomorrow and the envelope is a little fatter.'}</p><div class="btns"><button class="btn green" data-a="ok">Lovely</button></div>`, () => closeModal());
+  modal(`<div class="burst">${iconImg('post', 'xl')}</div><h2>The morning post</h2><p class="p">A thank-you card from the ${cityName()} traders, with ${iconImg('coin', 'sm')}<b>${fmt(prize)}</b> tucked inside.<br><br>${S.streak > 1 ? `That is <b>${S.streak} mornings</b> in a row${S.streak >= 7 ? ', as big as the envelope gets' : ', and it gets a little fatter each day'}.` : 'Come back tomorrow and the envelope is a little fatter.'}</p><div class="btns"><button class="btn green" data-a="ok">Lovely</button></div>`, () => closeModal());
 }
 // what the camera is looking at decides what is heard
 function updateMix() {
@@ -221,6 +223,7 @@ function updateMix() {
     else if (ev.k === 'protest' && UI.evS % 8 === 0) AUDIO.world('chant', ev.x, ev.y);
     else if (ev.k === 'works' && UI.evS % 6 === 0) AUDIO.world('drill', ev.x, ev.y);
   }
+  updateMix2(M);
   AUDIO.setZoom(clamp((z - 0.45) / 0.7, 0, 1));
   AUDIO.rich = S.level < 2 ? 0 : S.level < 5 ? 1 : S.level < 9 ? 2 : S.level < 14 ? 3 : 4;
   if (UI.inGame && z < 0.2 && !S.seen.city) S.seen.city = true;
@@ -306,6 +309,7 @@ function liveVal(k) {
     case 'truck': return truckStatus(b);
     case 'rate': return fmt(RT.rate);
     case 'time': return fmtTime(S.playTime);
+    case 'line': case 'wear': case 'wearb': return liveVal2(a, b);
   }
   return '';
 }
@@ -383,10 +387,11 @@ PANELS.worker = {
     h += `<div class="card"><div class="row">${iconImg('clipboard', 'lg')}<div class="grow"><div class="t">${w.sup ? 'Working to a plan' : 'Finding their own way'}</div><div class="s">${w.sup ? 'A lead plans this route. Watch the dotted line: nearest stop first.' : countOf(w.role) >= SUP_AT ? `No ${ROLES[w.role].lead} covers ${esc(w.name)} yet, so the route is anyone's guess.` : `With ${SUP_AT} ${ROLES[w.role].plural.toLowerCase()} you can hire a ${ROLES[w.role].lead} to plan routes.`}</div></div></div></div>`;
     if (w.role === 'drive') { const v = VEH[w.vl], nx = VEH[w.vl + 1]; h += `<div class="card"><div class="row"><img class="bimg" style="height:2.4rem" src="${vehURL(v.id)}"><div class="grow"><div class="t">${v.name}</div><div class="s">Carries ${v.cap} cases</div></div>${nx ? buyBtn('veh', w.id, nx.cost, nx.name, needLv(nx.lvl)) : '<span class="chip ok">Best</span>'}</div></div>`; }
     else h += `<p class="s">Carries ${carryOf(w.role)} cases a trip. Better kit is under Team.</p>`;
+    if (w.role === 'drive') h += driverExtra(w);
     { const n = w.st ? w.st.n : 0, b = badgeOf(w), nx = WBADGE[b]; h += `<div class="card"><div class="row">${iconImg('boots', 'lg')}<div class="grow"><div class="t">${b ? MASTERY_NAME[b - 1] + ' badge' : 'No badge yet'} ${ros3(b)}</div><div class="s">${fmt(n)} cases handled${w.st && w.st.trips ? ' · ' + fmt(w.st.trips) + ' rounds' : ''}. ${nx ? `Next badge at ${fmt(nx)}.` : 'An old hand.'} Each badge makes ${esc(w.name)} 3% quicker.</div>${nx ? `<div class="bar" style="margin-top:.25rem"><i style="width:${(n / nx * 100).toFixed(1)}%"></i></div>` : ''}</div></div></div>`; }
     return h + `<div class="btns"><button class="btn sm" data-a="goto" data-v="team:${w.role}">${iconImg('team', 'sm')} All ${ROLES[w.role].plural.toLowerCase()}</button></div>`;
   },
-  click(a, v, el) { if (a === 'veh') tryBuy(el, () => upVehicle(+v)); },
+  click(a, v, el) { if (a === 'veh') tryBuy(el, () => upVehicle(+v)); else garageClick(a, v, el); },
 };
 const prodGrid = (sel, next) => '<div class="grid">' + Object.keys(S.farms).sort((a, b) => PROD[a].i - PROD[b].i).map(id => `<div class="cell ${sel === id ? 'sel' : ''}" data-a="prod" data-v="${id}">${iconImg(id)}${PROD[id].name}<div class="hv">${next === id ? 'next' : capOf(id) ? racksOf(id).length + (racksOf(id).length === 1 ? ' rack' : ' racks') : 'no rack yet'}</div></div>`).join('') + '</div>';
 PANELS.warehouse = {
@@ -396,6 +401,7 @@ PANELS.warehouse = {
     let h = `<div class="card"><div class="row">${iconImg('warehouse', 'lg')}<div class="grow"><div class="t">${st.name}</div><div class="s">${S.racks.length} of ${slots} rack spots used${nx ? `. Next: <b>${nx.name}</b>, room for ${((nx.w - 6) / 2) * (nx.h / 2)} racks.` : '. As big as it gets.'}</div></div>${nx ? buyBtn('expand', '', nx.cost, 'Extend', needLv(nx.lvl)) : ''}</div></div>`;
     h += `<div class="card"><div class="row">${iconImg('door', 'lg')}<div class="grow"><div class="t">Receiving doors · ${S.doors}/${maxDoors()}</div><div class="s">Each door takes one farm truck at a time.${S.doors >= maxDoors() && S.doors < DOORS_MAX ? ' A bigger building has room for more.' : ''}</div></div>${S.doors < maxDoors() ? buyBtn('door', '', DOOR_COST[S.doors], 'Add') : ''}</div></div>`;
     h += `<div class="card"><div class="row">${iconImg('rack', 'lg')}<div class="grow"><div class="t">Racks · ${S.racks.length}</div><div class="s">${S.racks.length < slots ? `Tap an empty spot on the floor to put one up (${fmt(rackCost(S.racks.length))} coins). Tap a rack to make it bigger or change what it holds.` : 'Every spot is taken. Extend the building for more.'}</div></div><button class="btn sm" data-a="floor">${iconImg('eye', 'sm')}</button></div></div>`;
+    h += slotCard();
     h += '<div class="sec">Fittings</div>' + Object.keys(UPG).filter(id => UPG[id].group === 'depot').map(upgCard).join('');
     h += '<div class="sec">On the racks</div>' + Object.keys(S.farms).sort((a, b) => PROD[a].i - PROD[b].i).map(p => `<div class="hbar">${iconImg(p)}<span class="nm">${PROD[p].name}</span>${capOf(p) || S.racks.some(r => r.next === p) ? liveBar('stockb:' + p) + `<span class="v" data-live="stock:${p}"></span>` : '<span class="chip bad">needs a rack</span>'}</div>`).join('');
     return h;
@@ -404,6 +410,7 @@ PANELS.warehouse = {
     if (a === 'expand') tryBuy(el, () => expand());
     else if (a === 'up') tryBuy(el, () => buyUp(v));
     else if (a === 'door') tryBuy(el, () => buyDoor());
+    else if (a === 'reslot') { if (reslot()) renderPanel(true); else { shake(el); AUDIO.sfx('error'); } }
     else if (a === 'floor') { flyTo(viewTarget('warehouse'), 1); if (innerWidth < 700) closePanel(); }
   },
 };
@@ -454,7 +461,7 @@ PANELS.farms = {
 };
 const WANT_TEXT = { fruit: 'fruit', veg: 'vegetables', all: 'a bit of everything' };
 PANELS.customers = {
-  tabs: () => [['home', 'Marigold']].concat(TOWNS.filter(t => S.towns[t.id] && S.towns[t.id].open).map(t => [t.id, t.name])),
+  tabs: () => [['home', cityName()]].concat(TOWNS.filter(t => S.towns[t.id] && S.towns[t.id].open).map(t => [t.id, t.name])),
   head: () => `${iconImg('heart')}<h2>Customers<small>${Object.values(S.cust).filter(c => c.signed).length} on the books</small></h2>`,
   body(p) {
     const town = p.tab === 'home' ? null : p.tab, list = CUSTOMERS.filter(c => (c.town || null) === town);
@@ -463,7 +470,7 @@ PANELS.customers = {
     let h = '', locked = 0;
     for (const c of list) {
       const cs = S.cust[c.id], ct = CTYPES[c.type], wc = W.cust[c.id], sel = p.id === c.id ? 'sel' : '', fb = findBtn(wc.x, wc.y - 40, 0.55);
-      if (cs && cs.signed) { const nx = STAR_AT[cs.stars] && starNeed(cs.stars); h += `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${stars(cs.stars)} ${cs.done} on time${nx ? ` · next star at ${nx}` : ''}</div><div class="s" data-live="cust:${c.id}"></div></div>${fb}</div></div>`; }
+      if (cs && cs.signed) { const nx = STAR_AT[cs.stars] && starNeed(cs.stars); h += `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${stars(cs.stars)} ${cs.done} on time${nx ? ` · next star at ${nx}` : ''}</div><div class="s" data-live="cust:${c.id}"></div>${regularLine(c, cs)}</div>${fb}</div></div>`; }
       else if (custAvail(c)) h += `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${ct.name} · orders ${ct.size[0]}–${ct.size[1]} cases of ${WANT_TEXT[ct.want]}</div></div>${fb}${buyBtn('sign', c.id, custCost(c), 'Sign')}</div></div>`;
       else if (locked++ < 3) h += `<div class="card locked"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${ct.name} · will talk to you at ${lvl1(c.lvl)}</div></div>${iconImg('lock')}</div></div>`;
     }
@@ -472,9 +479,11 @@ PANELS.customers = {
   click(a, v, el) { if (a === 'sign') tryBuy(el, () => signCustomer(v)); },
 };
 PANELS.fleet = {
-  tabs: () => [['drivers', 'Delivery vehicles'], ['towns', 'Out of town']],
-  head: () => `${iconImg('truck')}<h2>Fleet<small>${workersOf('drive').length} vehicles in Marigold</small></h2>`,
+  tabs: () => [['drivers', 'Vehicles'], ['dispatch', 'Dispatch'], ['garage', 'Garage'], ['towns', 'Out of town']],
+  head: () => `${iconImg('truck')}<h2>Fleet<small>${workersOf('drive').length} vehicles in ${cityName()}</small></h2>`,
   body(p) {
+    if (p.tab === 'dispatch') return dispatchBody();
+    if (p.tab === 'garage') return garageBody();
     if (p.tab === 'towns') {
       return TOWNS.map(t => {
         const open = S.towns[t.id] && S.towns[t.id].open, lab = W.labels.find(l => l.town === t.id), fb = findBtn(lab.x, lab.y, 0.2);
@@ -482,8 +491,8 @@ PANELS.fleet = {
         const hs = haulersOf(t.id);
         return `<div class="card"><div class="row">${iconImg('pin', 'lg')}<div class="grow"><div class="t">${t.name}</div><div class="s">${CUSTOMERS.filter(c => c.town === t.id && S.cust[c.id] && S.cust[c.id].signed).length} customers signed</div></div>${fb}<button class="btn sm" data-a="goto" data-v="customers:${t.id}">${iconImg('heart', 'sm')}</button></div>` +
           hs.map(w => `<div class="row" style="margin-top:.4rem"><img class="bimg" style="height:2rem" src="${vehURL(t.veh)}"><div class="grow"><div class="t">${esc(w.name)}'s ${t.truck}</div><div class="s">${HAUL_CAP[w.hl || 0]} cases · <span data-live="wt:${w.id}"></span></div></div>${(w.hl || 0) < HAUL_CAP.length - 1 ? buyBtn('haulup', w.id, haulUpCost(t, w.hl || 0), `${HAUL_CAP[(w.hl || 0) + 1]} cases`) : '<span class="chip ok">Biggest</span>'}</div>`).join('') +
-          (hs.length < HAUL_MAX ? `<div class="btns" style="margin-top:.4rem">${buyBtn('haul', t.id, haulCost(t, hs.length), 'A second ' + t.truck)}</div>` : '') + '</div>';
-      }).join('') + '<p class="s">Out-of-town trucks wait for a full load, or a finished order, before setting off.</p>';
+          (hs.length < HAUL_MAX ? `<div class="btns" style="margin-top:.4rem">${buyBtn('haul', t.id, haulCost(t, hs.length), 'A second ' + t.truck)}</div>` : '') + lineCard(t) + '</div>';
+      }).join('') + '<p class="s">Out-of-town trucks wait for a full load, or a finished order, before setting off. With a barge, train or coaster chartered they only run to the quay or the goods yard, and the freight does the rest.</p>';
     }
     return workersOf('drive').map(w => {
       const v = VEH[w.vl], nx = VEH[w.vl + 1];
@@ -495,6 +504,7 @@ PANELS.fleet = {
     else if (a === 'town') tryBuy(el, () => openTown(v));
     else if (a === 'haul') tryBuy(el, () => buyHauler(v));
     else if (a === 'haulup') tryBuy(el, () => upHauler(+v));
+    else fleetClick(a, v, el);
   },
 };
 function unlocksAt(L) {
@@ -521,17 +531,18 @@ PANELS.office = {
     }
     if (p.tab === 'scrap') {
       const got = MILESTONES.filter(m => S.badges[m.id]).length, kinds = Object.keys(EVK);
-      let h = `<div class="tiles"><div class="tile"><b>${got}/${MILESTONES.length}</b>pages filled</div><div class="tile"><b>${rosettes()}</b>rosettes</div><div class="tile"><b>${fmt(S.stats.big || 0)}</b>big days saved</div></div>`;
+      let h = `<div class="tiles"><div class="tile"><b>${got + Object.keys(S.tales).length}/${MILESTONES.length + TALES.length}</b>pages filled</div><div class="tile"><b>${rosettes()}</b>rosettes</div><div class="tile"><b>${fmt(S.stats.big || 0)}</b>big days saved</div></div>`;
       h += '<div class="sec">Rosettes</div><div class="row wrap">' + (Object.keys(S.farms).sort((a, b) => PROD[a].i - PROD[b].i).map(id => `<span class="chip">${iconImg(id, 'sm')}${ros3(masteryOf(id))}</span>`).join('') || '<span class="s">Sign a farm to start.</span>') + '</div>';
       h += '<div class="sec">Seen around town</div><div class="row wrap">' + kinds.map(k => `<span class="chip ${S.sights[k] ? 'ok' : ''}" style="${S.sights[k] ? '' : 'opacity:.5'}">${iconImg(S.sights[k] ? EVK[k].icon : 'lock', 'sm')}${S.sights[k] ? EVK[k].name + ' ×' + S.sights[k] : '???'}</span>`).join('') + '</div>';
+      h += talesHtml();
       h += '<div class="sec">Milestones</div><div class="scrap">' + MILESTONES.slice().sort((a, b) => (S.badges[b.id] ? 1 : 0) - (S.badges[a.id] ? 1 : 0)).map(m => { const done = S.badges[m.id], have = Math.min(m.need, m.have()); return `<div class="card ${done ? 'sel' : 'todo'}"><div class="row">${iconImg(m.icon)}<div class="grow"><div class="t" style="font-size:.85rem">${esc(m.name)}</div><div class="s">${m.text}</div>${done ? '<span class="chip ok">Done</span>' : `<div class="bar" style="margin-top:.2rem"><i style="width:${(have / m.need * 100).toFixed(1)}%"></i></div><div class="s">${fmt(have)}/${fmt(m.need)}</div>`}</div></div></div>`; }).join('') + '</div>';
       return h + '<p class="s">Every milestone pays a prize the moment it is reached.</p>';
     }
     const pr = levelProgress();
     let h = pr ? `<div class="card sel"><div class="t">${lvl1(S.level)} → ${lvl1(S.level + 1)}</div>${pr.parts.map(q => `<div class="req" style="margin-top:.3rem">${iconImg(q.icon)}<span style="width:9rem">${q.label}</span><span>${fmt(q.have)}/${fmt(q.need)}</span><div class="bar"><i style="width:${(q.have / q.need * 100).toFixed(1)}%"></i></div></div>`).join('')}<div class="s" style="margin-top:.3rem">Prize: ${iconImg('coin', 'sm')}${fmt(nice(WL(S.level + 1) * 0.25))}</div></div>`
-      : `<div class="card sel"><div class="t">Golden Crate ${S.crates + 1}</div><div class="s">Marigold's favourite produce company. Every ${fmt(crateNeed())} cases earns another Golden Crate and a prize.</div><div class="req" style="margin-top:.3rem">${iconImg('crate')}<span>${fmt(S.crateN)}/${fmt(crateNeed())}</span><div class="bar gold"><i style="width:${(S.crateN / crateNeed() * 100).toFixed(1)}%"></i></div></div></div>`;
-    for (let L = S.level + 1; L <= Math.min(LEVEL_MAX, S.level + 4); L++) { const u = unlocksAt(L); h += `<div class="sec">${L >= LEVEL_MAX ? 'The finish' : lvl1(L) + ' brings'}</div><div class="row wrap">${L >= LEVEL_MAX ? `<span class="chip">${iconImg('star', 'sm')}The Pride of Marigold</span>` : u.map(([ic, n]) => `<span class="chip">${iconImg(ic, 'sm')}${esc(n)}</span>`).join('') || '<span class="s">A bigger prize</span>'}</div>`; }
-    return h;
+      : `<div class="card sel"><div class="t">Golden Crate ${S.crates + 1}</div><div class="s">${cityName()}'s favourite produce company. Every ${fmt(crateNeed())} cases earns another Golden Crate and a prize.</div><div class="req" style="margin-top:.3rem">${iconImg('crate')}<span>${fmt(S.crateN)}/${fmt(crateNeed())}</span><div class="bar gold"><i style="width:${(S.crateN / crateNeed() * 100).toFixed(1)}%"></i></div></div></div>`;
+    for (let L = S.level + 1; L <= Math.min(LEVEL_MAX, S.level + 4); L++) { const u = unlocksAt(L); h += `<div class="sec">${L >= LEVEL_MAX ? 'The finish' : lvl1(L) + ' brings'}</div><div class="row wrap">${L >= LEVEL_MAX ? `<span class="chip">${iconImg('star', 'sm')}The Pride of ${cityName()}</span>` : u.map(([ic, n]) => `<span class="chip">${iconImg(ic, 'sm')}${esc(n)}</span>`).join('') || '<span class="s">A bigger prize</span>'}</div>`; }
+    return h + (S.won ? voyageCard() : '');
   },
   after(el, p) {
     const cv = el.querySelector('#ledgerChart'); if (!cv) return;
@@ -544,13 +555,13 @@ PANELS.office = {
     g.beginPath(); hs.forEach((v, i) => i ? g.lineTo(X(off + i), Y(v)) : g.moveTo(X(off + i), Y(v))); g.strokeStyle = '#3f7f25'; g.lineWidth = 2.2; g.lineJoin = 'round'; g.stroke();
     g.fillStyle = '#6a4a32'; g.font = '700 11px sans-serif'; g.textAlign = 'left'; g.fillText(fmt(mx * 6) + ' a minute', 6, 13);
   },
-  click(a, v, el) { if (a === 'up') tryBuy(el, () => buyUp(v)); },
+  click(a, v, el) { if (a === 'up') tryBuy(el, () => buyUp(v)); else if (a === 'voyage') askVoyage(); },
 };
 PANELS.orders = {
   head: () => `${iconImg('orders')}<h2>Orders<small>${S.orders.length} open</small></h2>`,
   body() {
     if (!S.orders.length) return '<p class="p">No open orders just now. More customers keep the team busy: see <b>Customers</b>.</p>';
-    return S.orders.slice().sort((a, b) => (b.big ? 1 : 0) - (a.big ? 1 : 0)).map(o => { const c = CUST[o.c], wc = W.cust[o.c]; return `<div class="card ${o.big ? 'sel' : ''}"><div class="row">${iconImg(o.big ? 'gift' : CTYPES[c.type].icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}${o.big ? ` <span class="chip ok">${o.big.what}</span>` : ''}</div><div class="s" data-live="ord:${o.id}"></div></div>${findBtn(wc.x, wc.y - 40, 0.55)}</div><div class="row wrap">${o.lines.map((l, i) => `<span class="chip">${iconImg(l.p, 'sm')}<span data-live="ol:${o.id}/${i}"></span></span>`).join('')}</div>${liveBar('ordb:' + o.id)}</div>`; }).join('');
+    return S.orders.slice().sort((a, b) => (b.big ? 1 : 0) - (a.big ? 1 : 0)).map(o => { const c = CUST[o.c], wc = W.cust[o.c]; return `<div class="card ${o.big ? 'sel' : ''}"><div class="row">${iconImg(o.big ? 'gift' : CTYPES[c.type].icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}${o.big ? ` <span class="chip ok">${o.big.what}</span>` : ''}${o.so ? ' <span class="chip">↻ standing order</span>' : ''}${o.fav ? ' <span class="chip ok">♥ a favour</span>' : ''}</div><div class="s" data-live="ord:${o.id}"></div></div>${findBtn(wc.x, wc.y - 40, 0.55)}</div><div class="row wrap">${o.lines.map((l, i) => `<span class="chip">${iconImg(l.p, 'sm')}<span data-live="ol:${o.id}/${i}"></span></span>`).join('')}</div>${liveBar('ordb:' + o.id)}</div>`; }).join('');
   },
 };
 
@@ -663,7 +674,7 @@ function onGameEvent(e) {
     }
     case 'tip': AUDIO.world('tip', e.x, e.y); if (e.coins > 0) fxText(e.x, e.y - 22, 'On time! +' + fmt(e.coins), '#c8f0a8', 'clock'); break;
     case 'short': fxText(e.x, e.y, 'Sent short: ' + e.n + ' missing', '#ffb0a0'); AUDIO.world('late', e.x, e.y); break;
-    case 'donate': toast(`${e.n} cases of ${PROD[e.p].name.toLowerCase()} had no shelf to go to, so they went to the Marigold food bank.`, false, e.p); break;
+    case 'donate': toast(`${e.n} cases of ${PROD[e.p].name.toLowerCase()} had no shelf to go to, so they went to the ${cityName()} food bank.`, false, e.p); break;
     case 'late': AUDIO.world('late', e.x, e.y); fxText(e.x, e.y - 22, e.big ? 'Too late for the big day' : 'Late… no tip', '#ffb0a0'); break;
     case 'honk': AUDIO.world('carhorn', e.x, e.y); break;
     case 'detour': AUDIO.world('detour', e.x, e.y); fxText(e.x, e.y - 30, 'Detour!', '#ffe9a0', 'detour'); break;
@@ -680,7 +691,7 @@ function onGameEvent(e) {
     case 'bigdone': AUDIO.sfx('star'); fxBurst(e.x, e.y, '#f5a020', 18, 120); celebrate({ title: 'Saved the day!', sub: `${e.what[0].toUpperCase() + e.what.slice(1)} · +${fmt(e.coins)}`, icon: 'gift' }); break;
     case 'grade': AUDIO.sfx('built'); fxBurst(e.x, e.y, '#c8f0a8', 14, 90); toast(`The ${PROD[e.p].name.toLowerCase()} farm now grows <b>${GRADES[e.g].toLowerCase()}</b> produce.`, false, e.p); break;
     case 'milestone': AUDIO.sfx('quest'); toast(`Scrapbook: <b>${esc(e.m.name)}</b> · ${iconImg('coin', 'sm')}+${fmt(e.prize)}`, false, e.m.icon); break;
-    case 'star': AUDIO.sfx('star'); fxBurst(e.x, e.y, '#f8d048', 16, 110); toast(`${esc(CUST[e.c].name)} gave you a loyalty star. Their orders just got bigger.`, false, 'star'); break;
+    case 'star': if (e.stars === 2 || e.stars === 4) flushChunks(); AUDIO.sfx('star'); fxBurst(e.x, e.y, '#f8d048', 16, 110); toast(`${esc(CUST[e.c].name)} gave you a loyalty star. Their orders just got bigger.`, false, 'star'); break;
     case 'hire': AUDIO.sfx('hire'); fxBurst(e.x, e.y - 14, '#fbf3df', 10); if (e.lead) toast(`Your ${ROLES[e.role].lead} has started. Watch the team fall into step.`, false, 'clipboard'); break;
     case 'buy': AUDIO.sfx('buy'); break;
     case 'built': AUDIO.sfx('built'); fxBurst(e.x, e.y, '#e8d8b0', 14, 90); break;
@@ -708,12 +719,13 @@ function onGameEvent(e) {
     }
     case 'win': {
       AUDIO.duck(1.6); AUDIO.sfx('level');
-      celebrate({ title: "The Pride of Marigold!", sub: 'Every level complete', icon: 'star', big: true }, () => {
+      celebrate({ title: 'The Pride of ' + cityName() + '!', sub: 'Every level complete', icon: 'star', big: true }, () => {
         UI.paused = true;
-        modal(`<div class="burst">${iconImg('star', 'xl')}</div><h2>The Pride of Marigold!</h2><p class="p">From one rack of apples to a company that feeds six towns. You played for <b>${fmtTime(S.playTime)}</b>, delivered <b>${fmt(S.stats.cases)}</b> cases and earned <b>${fmt(S.stats.earned)}</b> coins.<br><br>The company keeps running: every ${fmt(crateNeed())} cases from here earns a <b>Golden Crate</b> and a prize.</p><div class="btns"><button class="btn green" data-a="ok">Keep moving</button></div>`, () => closeModal());
+        modal(`<div class="burst">${iconImg('star', 'xl')}</div><h2>The Pride of ${cityName()}!</h2><p class="p">From one rack of apples to a company that feeds six towns. You played for <b>${fmtTime(S.playTime)}</b>, delivered <b>${fmt(S.stats.cases)}</b> cases and earned <b>${fmt(S.stats.earned)}</b> coins.<br><br>The company keeps running: every ${fmt(crateNeed())} cases from here earns a <b>Golden Crate</b> and a prize.<br><br>And across the water, <b>${MAPS[(S.map + 1) % MAPS.length].name}</b> is looking for a produce company. When you are ready, see <b>Office → Goals</b>.</p><div class="btns"><button class="btn green" data-a="ok">Keep moving</button></div>`, () => closeModal());
       });
       saveGame(); break;
     }
+    default: onGameEvent2(e);
   }
 }
 
@@ -727,7 +739,7 @@ function handleBack() {
 function slotInfo(s) {
   const d = readSlot(s); if (!d) return null;
   const team = d.workers.length, newest = PRODUCTS[Math.min(NP - 1, d.level)].id;
-  return { d, icon: newest, text: `${lvl1(d.level)} · team of ${team} · ${fmt(d.coins)} coins`, sub: `Played ${fmtTime(d.playTime)} · saved ${new Date(d.savedAt || d.created).toLocaleString()}` };
+  return { d, icon: newest, text: `${d.map ? MAPS[d.map].name + ' · ' : ''}${lvl1(d.level)} · team of ${team} · ${fmt(d.coins)} coins`, sub: `Played ${fmtTime(d.playTime)} · saved ${new Date(d.savedAt || d.created).toLocaleString()}` };
 }
 function openSlots(mode) {
   const rows = [1, 2, 3].map(s => {
@@ -801,6 +813,7 @@ function openSettings(fromPause) {
     <p class="s">Lower quality draws a softer picture with less traffic, for older devices.</p>
     ${tg('fps', 'Frame rate', [[30, '30'], [60, '60'], [0, 'Max']])}
     ${tg('dayNight', 'Day & night', [[true, 'On'], [false, 'Off']])}
+    ${tg('weather', 'Rain & mist', [[true, 'On'], [false, 'Off']])}
     ${tg('showFps', 'Show FPS', [[true, 'On'], [false, 'Off']])}
     <div class="sec">Interface</div>
     ${tg('uiScale', 'UI size', [[0.85, 'Small'], [1, 'Medium'], [1.15, 'Large'], [1.3, 'Huge']])}
@@ -808,7 +821,7 @@ function openSettings(fromPause) {
     <div class="sec">System</div>
     ${tg('autosave', 'Autosave', [[30, '30s'], [60, '1 min'], [180, '3 min'], [300, '5 min']])}
     ${tg('keepAwake', 'Keep screen on', [[true, 'On'], [false, 'Off']])}
-    <p class="s">Minifolk Market Run only runs while it's open on screen — there's no offline progress.</p>
+    <p class="s">While the game is closed the night crew keeps a little trade going, for up to 8 hours. Their report is waiting when you come back.</p>
     </div><div class="btns"><button class="btn" data-a="reset">Reset defaults</button><button class="btn green" data-a="done">Done</button></div>`, (a, v) => {
     if (a === 'set') {
       const [k, raw] = v.split('|'); SET[k] = JSON.parse(raw);
@@ -829,17 +842,23 @@ function openHelp(fromPause) {
   modal(`<h2>How to Play</h2><div style="text-align:left" class="p">
     <p>${iconImg('barn', 'sm')} <b>Farms</b> send trucks of produce to your depot. A truck only sets off when there's room on the racks for a decent load.</p>
     <p>${iconImg('handtruck', 'sm')} <b>Receivers</b> unload at the dock doors on the left and stock the <b>racks</b>.</p>
-    <p>${iconImg('orders', 'sm')} <b>Customers</b> around Marigold send orders. <b>Pickers</b> walk the racks, pick each order and stage it on the yellow floor by the delivery doors.</p>
+    <p>${iconImg('orders', 'sm')} <b>Customers</b> around town send orders. <b>Pickers</b> walk the racks, pick each order and stage it on the yellow floor by the delivery doors.</p>
     <p>${iconImg('bike', 'sm')} <b>Drivers</b> load staged orders and deliver them. On time earns a <b>tip</b> and counts towards a loyalty star.</p>
     <p>${iconImg('rack', 'sm')} <b>Tap an empty spot</b> on the floor to put up a rack. Tap a rack to make it taller or change what it holds. Customers only ask for what you have in stock, so an empty rack is money left on the table.</p>
     <p>${iconImg('clipboard', 'sm')} With <b>five</b> of any job you can hire a <b>lead</b>. Without one the team wanders: any rack, any order of stops. With one they take the shortest route. Tap anyone to see their route as a dotted line.</p>
     <p>${iconImg('star', 'sm')} Delivered cases fill the <b>goal</b> at the top. Each level opens a new farm, more customers and better kit.</p>
     <p>${iconImg('map', 'sm')} The three buttons on the right jump between the <b>depot</b>, the <b>city</b> and the whole <b>region</b>. Zoom out and the roof goes back on; zoom in and it lifts off.</p>
     <p>${iconImg('truck', 'sm')} Far-off towns need their own trucks: see <b>Fleet → Out of town</b> later on.</p>
-    <p>${iconImg('cone', 'sm')} Marigold has a life of its own. <b>Parades, protests and roadworks</b> close streets, and now and then the <b>traffic lights fail</b>. Drivers with a <b>Dispatcher</b> or a <b>sat-nav</b> plan round a closed road; the rest find out when they get there.</p>
+    <p>${iconImg('cone', 'sm')} The city has a life of its own. <b>Parades, protests and roadworks</b> close streets, and now and then the <b>traffic lights fail</b>. Drivers with a <b>Dispatcher</b> or a <b>sat-nav</b> plan round a closed road; the rest find out when they get there.</p>
     <p>${iconImg('gift', 'sm')} Sometimes a customer has a <b>big day</b>: a large order, wanted soon, that pays more than double if it's on time.</p>
     <p>${iconImg('rosette', 'sm')} Deliver plenty of one kind of produce to earn its <b>rosettes</b>, and pay a farm to grow a better <b>grade</b>. Both make every case worth more. The <b>Scrapbook</b> in the Office keeps your milestones.</p>
-    <p>👆 Drag to look around, pinch to zoom, double-tap to zoom in. The company only runs while the game is open.</p></div>
+    <p>${iconImg('heart', 'sm')} Every customer has a <b>regular</b> behind the counter with a favourite produce. From two stars they place a <b>standing order</b> at the same time each day: keep the run going for a thank-you. Now and then one asks a <b>favour</b>.</p>
+    <p>${iconImg('route', 'sm')} A Dispatcher bundles drops into <b>rounds</b>: see <b>Fleet → Dispatch</b>. The <b>Garage</b> next to it services engines, fits fridge units and electric drives, and paints the fleet.</p>
+    <p>${iconImg('rain', 'sm')} <b>Rain</b> slows bikes and scooters, <b>rush hour</b> fills the roads, the <b>bridge lifts</b> for boats and the <b>level crossing</b> closes for the train. Everybody pulls over for the <b>ambulance</b>.</p>
+    <p>${iconImg('train', 'sm')} A <b>barge</b>, a <b>goods train</b> and a <b>coaster</b> can be chartered for the far towns, so your trucks only run to the quay or the yard.</p>
+    <p>${iconImg('snow', 'sm')} The <b>cold room</b> chills the back rows: fruit picked there sells for more. A Floor Supervisor can <b>re-slot</b> the racks so fast sellers sit by the door.</p>
+    <p>${iconImg('city', 'sm')} The city <b>grows</b> as your customers do well: empty lots get built on, and a five-star customer does up the shopfront.</p>
+    <p>👆 Drag to look around, pinch to zoom, double-tap to zoom in. While the game is closed, the <b>night crew</b> keeps a little trade going.</p></div>
     <div class="btns"><button class="btn green" data-a="ok">Got it</button></div>`, () => { if (fromPause) openPause(); else closeModal(); }, () => { if (fromPause) openPause(); else closeModal(); });
 }
 ;(window.__stage = window.__stage || []).push('ui.js loaded');

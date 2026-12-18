@@ -367,13 +367,19 @@ function scenerySprite(o) {
       case 'cactus': return makeSprite(28, 42, 14, 38, g => drawCactus(g, o.v), { edge: 1 });
       case 'stopsign': return makeSprite(18, 34, 9, 32, g => drawRoadSign(g, 'stop'), { edge: 1 });
       case 'yieldsign': return makeSprite(18, 34, 9, 32, g => drawRoadSign(g, 'yield'), { edge: 1 });
+      case 'station': return makeSprite(170, 84, 85, 78, g => drawStation(g, o.t));
+      case 'quay': return makeSprite(140, 92, 70, 84, g => drawQuay(g));
+      case 'jetty': return makeSprite(34, 100, 17, 94, g => drawJetty(g, o.v));
+      case 'lot': return makeSprite(o.w + 12, 34, o.w / 2 + 6, 30, g => drawLot(g, o.w, o.v), { edge: 1 });
+      case 'site': return makeSprite(o.w + 12, 76, o.w / 2 + 6, 72, g => drawSite(g, o.w, o.v));
     }
     return makeSprite(10, 10, 5, 5, g => circ(g, 0, 0, 4, '#f0f'));
   });
 }
 
 // ---------------------------------------------------------------- vehicles, seen from above and pointing east
-const LIVERY = '#f2b83a', LIVERY2 = '#4f9a30', CARD = '#c89a5a';
+let LIVERY = '#f2b83a', LIVERY2 = '#4f9a30';                      // the company's colours: set from LIV before anything of yours is drawn
+const CARD = '#c89a5a';
 function carBody(g, L, Wd, col, cab) {
   g.beginPath(); rrect(g, -L / 2 + 2, -Wd / 2 + 3, L, Wd, Wd * 0.35); g.fillStyle = 'rgba(30,20,10,.25)'; g.fill();      // shadow
   box(g, -L / 2, -Wd / 2, L, Wd, col, Wd * 0.32, 1.3);
@@ -405,12 +411,17 @@ const VEH_DRAW = {
   farm2(g, col) { carBody(g, 96, 30, '#e8e4d8', false); box(g, -46, -14, 70, 28, '#b07a42', 1.2, 1.2); crates(g, -44.5, -12.5, 67, 25, col); box(g, 26, -13.5, 20, 27, '#c8483a', 4, 1.2); box(g, 39, -11.5, 5, 23, '#9ad0e8', 1.2, 0.8); },
 };
 const VS = 1.4;                                                                       // vehicles are drawn this much bigger than their plans
-const VEH_LEN = { car: 40, taxi: 40, bus: 82, pickup: 46, lorryA: 64, bike: 28, trike: 34, scooter: 46, van: 52, box: 72, lorry: 96, chiller: 100, hauler: 126, rig: 94, forwarder: 98, dune: 88, farm0: 48, farm1: 68, farm2: 96 };
+const VEH_LEN = { ambulance: 50, car: 40, taxi: 40, bus: 82, pickup: 46, lorryA: 64, bike: 28, trike: 34, scooter: 46, van: 52, box: 72, lorry: 96, chiller: 100, hauler: 126, rig: 94, forwarder: 98, dune: 88, farm0: 48, farm1: 68, farm2: 96 };
 for (const k in VEH_LEN) VEH_LEN[k] = Math.round(VEH_LEN[k] * VS);
-function vehSprite(kind, col, mine, empty) {
-  return SP('veh:' + kind + ':' + (col || '') + (mine ? 'm' : '') + (empty ? 'e' : ''), () => {
-    const L = VEH_LEN[kind] + 16; ART.noRider = !!empty;
-    const s = makeSprite(L, 62, L / 2, 31, g => { g.scale(VS, VS); VEH_DRAW[kind](g, col || '#e8c8a0'); }, { sticker: !!mine, edge: 1.5 });
+function vehSprite(kind, col, mine, empty, mod) {
+  return SP('veh:' + kind + ':' + (col || '') + (mine ? 'm' + LIV.id : '') + (empty ? 'e' : '') + (mod || ''), () => {
+    const L = VEH_LEN[kind] + 16; ART.noRider = !!empty; LIVERY = LIV.a; LIVERY2 = LIV.b;
+    const s = makeSprite(L, 62, L / 2, 31, g => {
+      g.scale(VS, VS); VEH_DRAW[kind](g, col || '#e8c8a0');
+      const Lp = VEH_LEN[kind] / VS;
+      if (mod && mod.includes('f')) { box(g, Lp * 0.13, -5.5, 6, 11, '#f4f8fa', 1.6, 0.9); circ(g, Lp * 0.13 + 3, 0, 2, '#4f9ad8', 0.6); }             // a fridge unit behind the cab
+      if (mod && mod.includes('e')) { g.save(); g.translate(-Lp * 0.3, -6.5); g.scale(13 / 32, 13 / 32); ICON.bolt(g); g.restore(); }                // electric
+    }, { sticker: !!mine, edge: 1.5 });
     ART.noRider = false; return s;
   });
 }
@@ -418,9 +429,9 @@ function vehSprite(kind, col, mine, empty) {
 function buildingSprite(o) {
   if (o.k === 'house') return makeSprite(o.w + 12, 96, o.w / 2 + 6, 94, g => drawHouse(g, o.w, o.v));
   if (o.k === 'block') return makeSprite(o.w + 10, o.h + 18, o.w / 2 + 5, o.h + 16, g => drawBlock(g, o.w, o.h, o.v, o.t));
-  return makeSprite(o.w + 12, CSTYLE[o.t].h + 34, o.w / 2 + 6, CSTYLE[o.t].h + 32, g => drawCustomer(g, o.t, o.w, o.v));
+  return makeSprite(o.w + 12, CSTYLE[o.t].h + 34, o.w / 2 + 6, CSTYLE[o.t].h + 32, g => drawCustTier(g, o));
 }
-function drawBuilding(g, o) { if (o.k === 'house') drawHouse(g, o.w, o.v); else if (o.k === 'block') drawBlock(g, o.w, o.h, o.v, o.t); else drawCustomer(g, o.t, o.w, o.v); }
+function drawBuilding(g, o) { if (o.k === 'house') drawHouse(g, o.w, o.v); else if (o.k === 'block') drawBlock(g, o.w, o.h, o.v, o.t); else drawCustTier(g, o); }
 // one shelf's worth of cases, 1 to 4 of them
 function caseRowSprite(p, n) { return SP('crow:' + p + ':' + n, () => makeSprite(92, 17, 0, 17, g => { for (let c = 0; c < n; c++) caseDraw(g, 4.5 + c * 21.5 + (c > 1 ? 2 : 0), -16, 19, 15, PROD[p].col); }, { sticker: false })); }
 
@@ -455,10 +466,12 @@ function palletSprite(p, n, tall) {
 }
 // what a worker pushes: 1 hand truck, 2 cart, 3 pallet jack (drawn facing right)
 function cartSprite(kind, n, p) {
-  return SP('cart:' + kind + ':' + n + ':' + p, () => makeSprite(34, 44, 12, 40, g => {
+  return SP('cart:' + kind + ':' + n + ':' + p, () => makeSprite(40, 48, 12, 44, g => {
     const col = PROD[p] ? PROD[p].col : '#888';
     if (kind === 1) { inkLine(g, -6, -26, 0, -2, '#d8463a', 1.6); inkLine(g, 0, -2, 12, -2, '#d8463a', 1.6); circ(g, -1, -2.6, 2.6, '#3a3430', 1); for (let i = 0; i < Math.min(n, 4); i++) caseDraw(g, 1, -11 - i * 7.2, 10, 7.2, col); }
     else if (kind === 2) { box(g, -2, -7, 20, 3, '#8a8f98', 1, 1); inkLine(g, -2, -7, -5, -24, '#586878', 1.6); circ(g, 2, -2.6, 2.4, '#3a3430', 1); circ(g, 14, -2.6, 2.4, '#3a3430', 1); for (let i = 0; i < Math.min(n, 6); i++) caseDraw(g, (i % 2) * 9.5 - 1, -14.5 - Math.floor(i / 2) * 7.2, 9.5, 7.2, col); }
+    else if (kind === 4) { box(g, 0, -5, 21, 2.6, '#5aa335', 0.6, 1); box(g, -7, -15, 8, 12, '#5aa335', 2, 1.1); g.fillStyle = '#f8d048'; g.fillRect(-5, -12.5, 4, 2); inkLine(g, -4, -15, -8, -27, '#3a4a5a', 2); circ(g, -3, -2.6, 2.6, '#3a3430', 1); circ(g, 18, -2, 1.8, '#3a3430', 0.8); box(g, 1, -8, 20, 2.6, '#b07a42', 0.4, 0.9); for (let i = 0; i < Math.min(n, 8); i++) caseDraw(g, 1 + (i % 2) * 10, -15.2 - Math.floor(i / 2) * 7.2, 10, 7.2, col); }
+    else if (kind >= 5) { box(g, -9, -17, 12, 14, '#f8c838', 2.4, 1.2); box(g, -7.5, -15, 5, 5, '#3a4a5a', 1, 0.8); inkLine(g, 4, -2, 4, -37, '#3a4a5a', 2.4); inkLine(g, 7, -2, 7, -37, '#3a4a5a', 1.6); inkLine(g, -8, -17, -8, -30, '#3a4a5a', 1.4); inkLine(g, -8, -30, 4, -34, '#3a4a5a', 1.4); circ(g, -5, -3, 3.2, '#3a3430', 1); circ(g, 3, -2.4, 2.4, '#3a3430', 1); box(g, 6, -6, 18, 2.2, '#8a8f98', 0.4, 0.9); box(g, 7, -9, 18, 2.6, '#b07a42', 0.4, 0.9); for (let i = 0; i < Math.min(n, 8); i++) caseDraw(g, 7.5 + (i % 2) * 9.2, -16.2 - Math.floor(i / 2) * 7.2, 9.2, 7.2, col); }
     else { box(g, 0, -5, 20, 2.6, '#f8c838', 0.6, 1); inkLine(g, -1, -5, -6, -25, '#f8c838', 2); box(g, -4, -9, 6, 6, '#e8843a', 1.4, 1); circ(g, -1, -2.4, 2.2, '#3a3430', 1); circ(g, 17, -2, 1.8, '#3a3430', 0.8); box(g, 0, -8, 20, 2.6, '#b07a42', 0.4, 0.9); for (let i = 0; i < Math.min(n, 8); i++) caseDraw(g, (i % 2) * 10, -15.2 - Math.floor(i / 2) * 7.2, 10, 7.2, col); }
   }, { sticker: false }));
 }
@@ -551,5 +564,87 @@ function drawRoadSign(g, kind) {
   inkLine(g, 0, 0, 0, -22, '#8a8f98', 1.5);
   if (kind === 'stop') { g.beginPath(); for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i / 8 * TAU; g.lineTo(Math.cos(a) * 7.2, -24 + Math.sin(a) * 7.2); } g.closePath(); fs(g, '#d8362a', 1.2); g.fillStyle = '#fbf3df'; g.fillRect(-4.2, -25.2, 8.4, 2.6); }
   else { poly(g, [-7.5, -30, 7.5, -30, 0, -17.5]); fs(g, '#d8362a', 1.2); poly(g, [-4, -28, 4, -28, 0, -21.4]); g.fillStyle = '#fbf3df'; g.fill(); }
+}
+
+// ---------------------------------------------------------------- added in 0.3: weather signs, rails and water, a growing town
+Object.assign(ICON, {
+  cloud(g) { ball(g, 11, 19.5, 7, 6, '#eef2f6'); ball(g, 21, 19.5, 8, 6.5, '#eef2f6'); ball(g, 16, 14, 8, 7.2, '#eef2f6'); g.fillStyle = '#eef2f6'; g.fillRect(8, 17.5, 16, 6.5); g.beginPath(); g.ellipse(16, 13, 6.4, 5.4, 0, 0, TAU); g.fill(); },
+  rain(g) { g.save(); g.translate(0, -5); ICON.cloud(g); g.restore(); for (const [x, y] of [[9.5, 23], [16, 25], [22.5, 23]]) { inkLine(g, x + 1.6, y - 2.5, x - 1.2, y + 3.5, '#4f9ad8', 2); } },
+  storm(g) { g.save(); g.translate(0, -5); ball(g, 11, 19.5, 7, 6, '#9aa4b2'); ball(g, 21, 19.5, 8, 6.5, '#9aa4b2'); ball(g, 16, 14, 8, 7.2, '#9aa4b2'); g.fillStyle = '#9aa4b2'; g.fillRect(8, 17.5, 16, 6.5); g.beginPath(); g.ellipse(16, 13, 6.4, 5.4, 0, 0, TAU); g.fill(); g.restore(); poly(g, [18, 16, 11, 24, 15.5, 24, 13, 31, 22, 21.5, 17, 21.5]); fs(g, '#f8d048'); },
+  fog(g) { for (const [x, y, w] of [[5, 8, 18], [9, 14.5, 19], [4, 21, 21], [10, 27, 15]]) box(g, x, y - 2, w, 4.2, '#dfe6ec', 2.1, 1); },
+  bolt(g) { poly(g, [19, 2.5, 7.5, 18, 14.5, 18, 11.5, 29.5, 24.5, 13, 17, 13]); fs(g, '#f8d048'); },
+  anchor(g) { for (const pass of [[INK, 5.4], ['#9aa4b2', 3]]) { g.strokeStyle = pass[0]; g.lineWidth = pass[1]; g.lineCap = 'round'; g.beginPath(); g.moveTo(16, 10); g.lineTo(16, 27); g.moveTo(10.5, 14); g.lineTo(21.5, 14); g.stroke(); g.beginPath(); g.arc(16, 17.5, 9.5, 0.12 * Math.PI, 0.88 * Math.PI); g.stroke(); } circ(g, 16, 6.6, 3.4, '#9aa4b2', 1.4); circ(g, 16, 6.6, 1.2, '#fbf3df', 0); },
+  train(g) { box(g, 12.5, 2.5, 7, 7, '#2a2a30', 1.6, 1.2); box(g, 6.5, 8, 19, 16.5, '#2f7a52', 4.5); circ(g, 16, 15, 4.6, '#9ad0e8', 1.2); box(g, 5.5, 22.5, 21, 4.6, '#d8463a', 1.6, 1.1); circ(g, 10.5, 28, 2.5, '#3a3430', 1); circ(g, 21.5, 28, 2.5, '#3a3430', 1); circ(g, 9.4, 24.8, 1.2, '#f8e040', 0); circ(g, 22.6, 24.8, 1.2, '#f8e040', 0); },
+  moon(g) { ball(g, 15.5, 16.5, 10.5, 10.5, '#f8e8a0'); circ(g, 12, 13, 2.2, 'rgba(180,150,60,.35)', 0); circ(g, 18.5, 19.5, 3, 'rgba(180,150,60,.3)', 0); circ(g, 13, 21.5, 1.4, 'rgba(180,150,60,.3)', 0); g.fillStyle = '#fff'; for (const [x, y, r] of [[26, 7, 1.5], [28.5, 15, 1], [5, 5.5, 1.1]]) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.strokeStyle = INK; g.lineWidth = 0.7; g.stroke(); } },
+  rainbow(g) { const cols = ['#d8463a', '#f5a020', '#f8d048', '#5aa335', '#4f7fb8']; g.lineCap = 'butt'; g.strokeStyle = INK; g.lineWidth = 12.6; g.beginPath(); g.arc(16, 24, 8.5, Math.PI, 0); g.stroke(); cols.forEach((c, i) => { g.strokeStyle = c; g.lineWidth = 2.3; g.beginPath(); g.arc(16, 24, 13 - i * 2.25, Math.PI, 0); g.stroke(); }); ball(g, 6, 25, 4.6, 3.4, '#eef2f6', 1); ball(g, 26, 25, 4.6, 3.4, '#eef2f6', 1); },
+  route(g) { g.setLineDash([2.6, 3.2]); g.strokeStyle = INK; g.lineWidth = 2.2; g.beginPath(); g.moveTo(8, 24); g.bezierCurveTo(8, 12, 24, 22, 23, 9); g.stroke(); g.setLineDash([]); circ(g, 8, 24, 4, '#5aa335', 1.3); circ(g, 23, 8.5, 4.6, '#d8463a', 1.3); circ(g, 23, 8.5, 1.5, '#fbf3df', 0); },
+  forklift(g) { inkLine(g, 22, 26, 22, 4, '#3a4a5a', 2.6); box(g, 5, 12, 15, 12, '#f8c838', 3); box(g, 7, 6, 9, 7, '#9ad0e8', 1.5, 1.1); box(g, 22, 21, 8.5, 2.4, '#8a8f98', 0.6, 1); box(g, 23, 14, 7, 7, CARD, 0.8, 1); circ(g, 9, 26, 3.4, '#3a3430', 1.1); circ(g, 18, 26.5, 2.8, '#3a3430', 1.1); },
+});
+Object.assign(VEH_DRAW, {
+  ambulance(g) { carBody(g, 50, 23, '#fbfbf6', false); box(g, -22, -10, 33, 20, '#fbfbf6', 2, 1); line(g, -21, -7.6, 10, -7.6, '#d8463a', 2.2); line(g, -21, 7.6, 10, 7.6, '#d8463a', 2.2); g.fillStyle = '#d8463a'; g.fillRect(-10, -1.8, 9, 3.6); g.fillRect(-7.3, -4.5, 3.6, 9); box(g, 14, -9, 5, 18, '#9ad0e8', 1.2, 0.8); box(g, 8.5, -4, 3, 8, '#4f7fb8', 1, 0.8); },
+});
+// things that run on rails or float, seen from above and pointing east. fill: how loaded (0..1); p: what colour the cargo is.
+const MOVER = {
+  loco: { L: 78, W: 30, draw(g) { g.beginPath(); rrect(g, -37, -11, 78, 26, 5); g.fillStyle = 'rgba(30,20,10,.25)'; g.fill(); box(g, -39, -13, 24, 26, '#2f6a4a', 3, 1.4); box(g, -35.5, -9.5, 15, 19, '#9ad0e8', 2, 0.9); box(g, -15, -10, 46, 20, '#3d8a62', 9, 1.3); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(-10, -8, 36, 3); circ(g, 22, 0, 5.4, '#2a2a30', 1.2); circ(g, 22, 0, 2.6, '#111', 0); circ(g, 4, 0, 3.6, '#f8c838', 1); box(g, 31, -12, 6, 24, '#d8463a', 1.6, 1.1); } },
+  wagon: { L: 62, W: 28, draw(g, fill, col) { g.beginPath(); rrect(g, -28, -10, 60, 24, 2); g.fillStyle = 'rgba(30,20,10,.25)'; g.fill(); box(g, -30, -12, 60, 24, '#8a5a32', 2, 1.3); box(g, -27, -9, 54, 18, '#6a4426', 1, 0.8); if (fill > 0) crates(g, -26.5, -8.5, 53, 17, col, Math.ceil(fill * 12)); } },
+  coach: { L: 62, W: 28, draw(g) { g.beginPath(); rrect(g, -28, -10, 60, 24, 5); g.fillStyle = 'rgba(30,20,10,.25)'; g.fill(); box(g, -30, -12, 60, 24, '#c8483a', 5, 1.3); box(g, -26, -8, 52, 16, '#f0e6cc', 4, 0.9); g.fillStyle = '#9ad0e8'; for (let i = 0; i < 5; i++) { g.fillRect(-24 + i * 10.4, -11.4, 6.5, 2); g.fillRect(-24 + i * 10.4, 9.4, 6.5, 2); } } },
+  barge: { L: 156, W: 50, draw(g, fill, col) { poly(g, [-74, -19, 46, -22, 74, -6, 76, 0, 74, 6, 46, 22, -74, 19, -78, 0]); fs(g, '#7a3a2a'); poly(g, [-70, -15.5, 44, -18, 66, 0, 44, 18, -70, 15.5]); g.fillStyle = '#c9a878'; g.fill(); g.strokeStyle = INK; g.lineWidth = 0.9; g.stroke(); box(g, -40, -14, 80, 28, '#8a6a42', 1.5, 1); if (fill > 0) crates(g, -39, -13, 78, 26, col, Math.ceil(fill * 27)); box(g, -70, -11.5, 24, 23, LIV.a, 3, 1.3); box(g, -52, -8.5, 4.5, 17, '#9ad0e8', 1, 0.8); circ(g, -62, 0, 3.6, '#2a2a30', 1); line(g, -68, -11.5, -68, 11.5, LIV.b, 2.4); } },
+  coaster: { L: 200, W: 60, draw(g, fill, col) { poly(g, [-96, -22, 56, -26, 90, -10, 98, 0, 90, 10, 56, 26, -96, 22, -100, 0]); fs(g, '#34506a'); poly(g, [-92, -18, 54, -21.5, 86, 0, 54, 21.5, -92, 18]); g.fillStyle = '#d8cfb8'; g.fill(); g.strokeStyle = INK; g.lineWidth = 0.9; g.stroke(); box(g, -44, -17, 94, 34, '#7a6a52', 1.5, 1); if (fill > 0) crates(g, -43, -16, 92, 32, col, Math.ceil(fill * 44)); box(g, -90, -15.5, 40, 31, '#fbfbf6', 3, 1.3); box(g, -56, -12, 4.5, 24, '#9ad0e8', 1, 0.8); circ(g, -74, 0, 6, LIV.a, 1.3); circ(g, -74, 0, 2.8, '#2a2a30', 0); line(g, -88, -15.5, -88, 15.5, LIV.b, 3); inkLine(g, 62, 0, 78, 0, '#8a5a32', 1.6); circ(g, 62, 0, 2.2, '#8a5a32', 0.8); } },
+  tug: { L: 88, W: 38, draw(g) { poly(g, [-40, -14, 22, -16, 40, -5, 42, 0, 40, 5, 22, 16, -40, 14, -43, 0]); fs(g, '#3a4a5a'); poly(g, [-36, -10.5, 20, -12, 34, 0, 20, 12, -36, 10.5]); g.fillStyle = '#c9a878'; g.fill(); g.strokeStyle = INK; g.lineWidth = 0.9; g.stroke(); box(g, -18, -8.5, 24, 17, '#d8463a', 3, 1.2); box(g, 3, -6, 3.6, 12, '#9ad0e8', 1, 0.8); circ(g, -8, 0, 4, '#2a2a30', 1); circ(g, -28, 0, 3, '#8a5a32', 0.9); for (const y of [-15.5, 15.5]) for (const x of [-22, 0]) circ(g, x, y, 2.6, '#2a2a30', 0.8); } },
+  ferry: { L: 156, W: 68, draw(g) { poly(g, [-64, -30, 64, -30, 76, -18, 76, 18, 64, 30, -64, 30, -76, 18, -76, -18]); fs(g, '#fbfbf6'); box(g, -66, -22, 132, 44, '#8a8f98', 3, 1.1); g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1; g.setLineDash([5, 5]); g.beginPath(); g.moveTo(-62, 0); g.lineTo(62, 0); g.stroke(); g.setLineDash([]); const cc = ['#d8463a', '#4f7fb8', '#f8c838', '#5aa335', '#fbf3df']; for (let i = 0; i < 5; i++) { const x = -52 + i * 24, y = i % 2 ? 4 : -17; box(g, x, y, 19, 12, cc[i], 3.5, 1); box(g, x + 11, y + 1.8, 3.4, 8.4, '#9ad0e8', 0.8, 0.6); } box(g, -16, -32, 32, 12, '#4f7fb8', 3, 1.2); g.fillStyle = '#9ad0e8'; g.fillRect(-12, -29, 24, 3); line(g, -74, -24, 74, -24, '#4f7fb8', 2); line(g, -74, 24, 74, 24, '#4f7fb8', 2); } },
+};
+function moverSprite(kind, fill, col) {
+  const f = Math.round(clamp(fill || 0, 0, 1) * 6) / 6, m = MOVER[kind];
+  return SP('mov:' + kind + ':' + f + ':' + (col || '') + LIV.id, () => makeSprite(m.L * VS + 14, m.W * VS + 14, m.L * VS / 2 + 7, m.W * VS / 2 + 7, g => { g.scale(VS, VS); m.draw(g, f, col || '#e8843a'); }, { sticker: false, edge: 1.5 }));
+}
+function drawStation(g, t) {
+  const yard = t === 'yard', w = yard ? 156 : 104, x0 = -w / 2;
+  box(g, x0, -9, w, 9, '#b8b0a0', 1.5, 1.3); g.fillStyle = '#f8e040'; g.fillRect(x0 + 2, -9, w - 4, 1.8);                    // the platform and its yellow edge
+  const bw = yard ? 70 : 50; box(g, x0 + 8, -46, bw, 37, '#d8a070', 2, 1.4);
+  poly(g, [x0 + 3, -46, x0 + 8 + bw / 2, -66, x0 + 13 + bw, -46]); fs(g, '#8a4a3a');
+  circ(g, x0 + 8 + bw / 2, -54, 4.6, '#fbf3df', 1.1); line(g, x0 + 8 + bw / 2, -54, x0 + 8 + bw / 2, -57, INK, 0.9); line(g, x0 + 8 + bw / 2, -54, x0 + 10.5 + bw / 2, -54, INK, 0.9);
+  box(g, x0 + 16, -33, 12, 24, '#6a4a32', 1, 1.1); box(g, x0 + 34, -36, 15, 13, GLASS, 1, 1.1); if (yard) box(g, x0 + 54, -36, 15, 13, GLASS, 1, 1.1);
+  const cx = x0 + 8 + bw; box(g, cx - 2, -37, w - bw - 14, 4.5, '#f4ecd8', 1, 1.2); for (let x = cx + 8; x < w / 2 - 8; x += 26) inkLine(g, x, -33, x, -9, '#4f7fb8', 2);
+  if (yard) { for (let i = 0; i < 7; i++) caseDraw(g, cx + 14 + (i % 4) * 11.5 + (i > 3 ? 5.5 : 0), -17.4 - (i > 3 ? 8.2 : 0), 11, 8.4, ['#d8463a', '#e8843a', '#5aa335', '#f8c838'][i % 4]); }
+  else { box(g, cx + 12, -17, 22, 3, '#8a5a32', 1, 1); inkLine(g, cx + 15, -14, cx + 15, -9, '#8a5a32', 1.6); inkLine(g, cx + 31, -14, cx + 31, -9, '#8a5a32', 1.6); }
+}
+function drawQuay(g) {
+  box(g, -64, -10, 128, 12, '#a8a090', 1.5, 1.3); for (let x = -56; x <= 56; x += 28) { box(g, x - 2.5, -15, 5, 6, '#3a4a5a', 1.5, 1); }
+  box(g, -58, -40, 40, 30, '#4f7fb8', 2, 1.4); poly(g, [-62, -40, -38, -54, -14, -40]); fs(g, '#34506a'); box(g, -48, -30, 12, 20, '#6a4a32', 1, 1.1);
+  inkLine(g, 6, -10, 6, -76, '#e8843a', 4.4); inkLine(g, 6, -72, 54, -56, '#e8843a', 3.2); inkLine(g, 6, -72, -10, -62, '#e8843a', 3.2); box(g, -1, -20, 14, 10, '#f8c838', 2, 1.2);
+  line(g, 52, -56, 52, -34, INK, 1.1); box(g, 46, -34, 12, 9, CARD, 0.8, 1);
+  for (let i = 0; i < 6; i++) caseDraw(g, 22 + (i % 3) * 11.5 + (i > 2 ? 5.5 : 0), -18.4 - (i > 2 ? 8.2 : 0), 11, 8.4, ['#d8463a', '#f8c838', '#5aa335'][i % 3]);
+}
+function drawJetty(g, v) {
+  const h = v ? 66 : 86; for (const x of [-9, 9]) for (let y = -h + 6; y <= 0; y += 20) circ(g, x, y, 2.6, '#6a4a32', 1);
+  box(g, -8, -h, 16, h, '#b98a52', 1.2, 1.3); g.strokeStyle = 'rgba(61,42,31,.4)'; g.lineWidth = 0.8; g.beginPath(); for (let y = -h + 6; y < -2; y += 6) { g.moveTo(-7.4, y); g.lineTo(7.4, y); } g.stroke();
+  inkLine(g, -8, -h, -8, -h - 10, '#8a8f98', 1.6); circ(g, -8, -h - 11, 2.8, '#f8e040', 1);
+}
+function drawLot(g, w, v) {
+  const x0 = -w / 2 + 3; g.fillStyle = 'rgba(120,150,70,.35)'; g.beginPath(); rrect(g, x0, -22, w - 6, 20, 4); g.fill();
+  for (let i = 0; i < 4; i++) { const x = x0 + 8 + hash2(v, i, 5) * (w - 22), y = -18 + hash2(v, i, 6) * 12; line(g, x, y, x - 2, y - 5, '#5a8a3a', 1.3); line(g, x, y, x + 2, y - 5.5, '#5a8a3a', 1.3); line(g, x, y, x, y - 6.5, '#6a9a3a', 1.3); }
+  for (let x = x0; x <= w / 2 - 3; x += Math.max(10, (w - 6) / Math.round((w - 6) / 13))) inkLine(g, x, 0, x, -9, '#c9a878', 2);
+  line(g, x0, -6.5, w / 2 - 3, -6.5, INK, 2.6); line(g, x0, -6.5, w / 2 - 3, -6.5, '#c9a878', 1.4);
+  if (v % 3 === 0) { inkLine(g, 4, -4, 4, -20, '#8a5a32', 1.6); box(g, -4, -27, 16, 9, '#fbf3df', 1, 1); line(g, -1, -23.5, 9, -23.5, '#d8463a', 1.2); }
+}
+function drawSite(g, w, v) {
+  const x0 = -w / 2 + 6, bw = w - 12, hh = 26 + (v % 3) * 6;
+  box(g, x0, -hh, bw, hh, '#d8c8a8', 1, 1.3); g.fillStyle = 'rgba(61,42,31,.18)'; for (let x = x0 + 8; x < x0 + bw - 12; x += 18) g.fillRect(x, -hh + 8, 9, 10);
+  for (let x = x0 - 2; x <= x0 + bw + 2.5; x += (bw + 4) / Math.max(2, Math.round(bw / 22))) inkLine(g, x, 0, x, -hh - 22, '#e8a23a', 1.7);
+  for (const y of [-12, -hh + 2, -hh - 16]) { line(g, x0 - 2, y, x0 + bw + 2, y, INK, 2.6); line(g, x0 - 2, y, x0 + bw + 2, y, '#e8a23a', 1.3); }
+  box(g, x0 + bw * 0.3, -hh - 19, bw * 0.4, 3, '#b07a42', 0.6, 1); box(g, x0 - 1, -8, 10, 8, '#8a8f98', 1.5, 1); poly(g, [x0 + bw - 14, 0, x0 + bw - 7, -9, x0 + bw, 0]); fs(g, '#c9a060');
+}
+// a customer's own building, done up as they do better: bunting and flower tubs, then a flag and a gold sign
+function drawCustTier(g, o) {
+  drawCustomer(g, o.t, o.w, o.v);
+  const tier = o.id && typeof custTier === 'function' && typeof S !== 'undefined' && S ? custTier(o.id) : 0; if (!tier) return;
+  const h = CSTYLE[o.t].h, w = o.w, n = Math.max(4, Math.round(w / 13)), cols = ['#d8463a', '#f8c838', '#4f7fb8', '#5aa335'];
+  line(g, -w / 2 + 2, -h - 1, w / 2 - 2, -h - 1, INK, 0.9);
+  for (let i = 0; i < n; i++) { const x = -w / 2 + 4 + (i + 0.5) * (w - 8) / n; poly(g, [x - 3.6, -h - 1, x + 3.6, -h - 1, x, -h + 5.8]); g.fillStyle = cols[i % 4]; g.fill(); g.strokeStyle = INK; g.lineWidth = 0.7; g.stroke(); }
+  for (const sd of [-1, 1]) { const x = sd * (w / 2 - 8); box(g, x - 4.5, -6.5, 9, 6.5, '#a8563a', 1, 1); circ(g, x - 2.2, -8.6, 2.7, '#f08ab0', 0.7); circ(g, x + 2.2, -9.2, 2.7, '#f8c838', 0.7); circ(g, x, -11, 2.3, '#fbf3df', 0.7); }
+  if (tier >= 2) {
+    inkLine(g, w / 2 - 9, -h, w / 2 - 9, -h - 25, '#8a8f98', 1.6); poly(g, [w / 2 - 9, -h - 25, w / 2 + 4, -h - 21, w / 2 - 9, -h - 17]); fs(g, '#d8463a');
+    circ(g, -w / 2 + 13, -h - 11, 8.6, '#f8c838', 1.4); g.save(); g.translate(-w / 2 + 13 - 6.4, -h - 11 - 6.6); g.scale(12.8 / 32, 12.8 / 32); drawIcon(g, 'star'); g.restore();
+  }
 }
 ;(window.__stage = window.__stage || []).push('art.js loaded');
