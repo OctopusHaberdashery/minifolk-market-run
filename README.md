@@ -1,5 +1,9 @@
 # Minifolk Market Run
 
+**[▶ Play in your browser](https://octopushaberdashery.github.io/minifolk-market-run/)** (installs to an iPhone or iPad home screen: open it in Safari, tap Share, then Add to Home Screen)
+
+<img src="pwa/icon-512.png" width="128" alt="Minifolk Market Run icon">
+
 *A fresh little produce company.* A cosy management game for iPad and iPhone, set in the same world as Minifolk Meadows.
 
 Farm trucks bring produce to your depot. Receivers stock the racks, pickers pick each customer's order, and drivers
