@@ -111,7 +111,12 @@ function buildHud() {
     else if (a.dataset.a === 'claim') { const r = $('hint').getBoundingClientRect(); if (claimQuest()) flyCoins(r.left + r.width / 2, r.top + 20, 6); }
     else if (a.dataset.a === 'show') { const q = questNow(); if (q.tool) openPanel(q.tool); }
   };
-  $('hAlerts').onclick = e => { const el = e.target.closest('[data-a]'); if (!el) return; AUDIO.sfx('click'); const [p, tab] = el.dataset.a.split(':'); openPanel(p, null, tab || null); };
+  $('hAlerts').onclick = e => {
+    const el = e.target.closest('[data-a]'); if (!el) return; AUDIO.sfx('click'); const [p, tab] = el.dataset.a.split(':');
+    if (p === 'event') { const ev = RT.events.find(q => q.id == tab); if (ev) showEvent(ev); return; }
+    if (p === 'bigday') { const o = S.orders.find(q => q.big), c = o && W.cust[o.c]; if (c) { flyFocus({ x: c.x, y: c.y - 40, z: 0.55 }, 1.1); openPanel('orders'); } return; }
+    openPanel(p, null, tab || null);
+  };
   UI.coin = S.coins; UI.lastHud = {};
 }
 function updateHud(dt) {
@@ -128,7 +133,7 @@ function updateHud(dt) {
   if (L.g !== gsig) {
     let h;
     if (pr) {
-      const tot = pr.parts.reduce((a, p) => a + p.have / p.need, 0) / pr.parts.length, nx = S.level + 1 < 20 ? PRODUCTS[S.level + 1] : null;
+      const tot = pr.parts.reduce((a, p) => a + p.have / p.need, 0) / pr.parts.length, nx = S.level + 1 < NP ? PRODUCTS[S.level + 1] : null;
       h = `<div class="gt">${iconImg(nx ? nx.id : 'star')}<span>${lvl1(S.level)}</span><div class="bar gold"><i style="width:${(tot * 100).toFixed(1)}%"></i></div></div><div class="reqs">` +
         pr.parts.map(p => `<div class="req">${iconImg(p.icon)}<span>${fmt(p.have)}/${fmt(p.need)}</span><div class="bar"><i style="width:${(p.have / p.need * 100).toFixed(1)}%"></i></div></div>`).join('') + '</div>';
     } else { const need = crateNeed(); h = `<div class="gt">${iconImg('star')}<span>Golden Crate ${S.crates + 1}</span><div class="bar gold"><i style="width:${(S.crateN / need * 100).toFixed(1)}%"></i></div></div>`; }
@@ -165,6 +170,8 @@ function updateHint(q) {
 }
 function updateAlerts() {
   const out = [], add = (cls, icon, text, a) => out.push(`<button class="pill alert ${cls}" data-a="${a}">${iconImg(icon)}${text}</button>`);
+  for (const ev of RT.events) add('ev', EVK[ev.k].icon, `${EVK[ev.k].name} · ${fmtTime(Math.max(1, ev.t1 - S.t))}`, 'event:' + ev.id);
+  { const o = S.orders.find(q => q.big); if (o) add('big', 'gift', `${esc(CUST[o.c].name)}: ${o.big.what}`, 'bigday'); }
   for (const p in S.farms) {
     if (capOf(p) === 0 && !S.racks.some(r => r.next === p)) { add('bad', p, `${PROD[p].name} need a rack`, 'warehouse'); continue; }
     if (stockOf(p) === 0) UI.outT[p] = (UI.outT[p] || 0) + 1; else UI.outT[p] = 0;
@@ -175,8 +182,23 @@ function updateAlerts() {
   if (RT.trucks.some(t => t.state === 'hold')) { UI.holdT = (UI.holdT || 0) + 1; if (UI.holdT > 12) add('bad', 'door', 'Trucks queuing for a door', 'warehouse'); } else UI.holdT = 0;
   if (freeStage() < 0 && S.orders.some(o => o.slot === -1)) { UI.stT = (UI.stT || 0) + 1; if (UI.stT > 12) add('bad', 'pallet', 'Staging floor is full', 'fleet'); } else UI.stT = 0;
   for (const role of ['recv', 'pick', 'drive']) if (supAllowed(role) && S.sups[role] === 0 && S.coins >= supCost(role, 0)) { add('good', 'clipboard', `A ${ROLES[role].lead} could be hired`, 'team:' + role); break; }
-  const h = out.slice(0, 3).join('');
+  const h = out.slice(0, 4).join('');
   if (UI.lastHud.al !== h) { $('hAlerts').innerHTML = h; UI.lastHud.al = h; }
+}
+function showEvent(ev) {
+  const k = EVK[ev.k];
+  if (ev.x) flyFocus({ x: ev.x, y: ev.y, z: Math.max(CAM.z, 0.5) }, 1.1);
+  toast(`<b>${k.name}.</b> ${esc(ev.text)}${k.road && ev.edges && ev.edges.length && ev.k !== 'lights' && ev.k !== 'breakdown' ? (S.up.satnav || S.sups.drive ? ' Your drivers know, and will go round.' : ' Drivers without a sat-nav or a Dispatcher only find out when they get there.') : ''}`, false, k.icon);
+}
+// a little something on the mat, once a day
+function morningPost() {
+  if (!UI.inGame || S.level < 1 || modalOpen()) return;
+  const day = t => { const d = new Date(t); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }, today = day(Date.now());
+  if (S.gift === today) return;
+  S.streak = S.gift === day(Date.now() - 864e5) ? Math.min(7, (S.streak || 0) + 1) : 1; S.gift = today;
+  const prize = nice(WL(S.level) * (0.1 + 0.03 * S.streak) + 30);
+  S.coins += prize; S.stats.earned += prize; AUDIO.sfx('quest'); saveGame();
+  modal(`<div class="burst">${iconImg('post', 'xl')}</div><h2>The morning post</h2><p class="p">A thank-you card from the Marigold traders, with ${iconImg('coin', 'sm')}<b>${fmt(prize)}</b> tucked inside.<br><br>${S.streak > 1 ? `That is <b>${S.streak} mornings</b> in a row${S.streak >= 7 ? ', as big as the envelope gets' : ', and it gets a little fatter each day'}.` : 'Come back tomorrow and the envelope is a little fatter.'}</p><div class="btns"><button class="btn green" data-a="ok">Lovely</button></div>`, () => closeModal());
 }
 // what the camera is looking at decides what is heard
 function updateMix() {
@@ -186,12 +208,19 @@ function updateMix() {
   M.ware = clamp(ov * 1.4, 0, 1) * (1 - R.roofA) * clamp((z - 0.15) / 0.3, 0.35, 1);
   let mv = 0, carts = 0; for (const w of S.workers) if (!w.out && w.moving) { mv++; if (w.carry && w.gear) carts++; }
   M.steps = clamp(mv / 5, 0, 1); M.carts = clamp(carts / 3, 0, 1);
-  const inCity = CAM.x > 70 * T && CAM.x < 162 * T && CAM.y > 48 * T && CAM.y < 120 * T;
+  const inCity = CAM.x > 50 * T && CAM.x < 190 * T && CAM.y > 40 * T && CAM.y < 128 * T;
   M.city = inCity ? clamp((0.75 - z) / 0.3, 0, 1) * (1 - M.ware) : 0;
   let fd = 1e9; for (const p in W.farms) { const f = W.farms[p]; fd = Math.min(fd, Math.hypot(f.cx - CAM.x, f.cy - CAM.y)); }
   M.farm = clamp(1 - fd / (9 * T), 0, 1) * clamp((z - 0.14) / 0.2, 0, 1);
-  M.sea = clamp((V.y1 - 153 * T) / (10 * T), 0, 1) * clamp(z / 0.2, 0.3, 1);
+  M.sea = clamp((V.y1 - (SEA_Y - 6) * T) / (10 * T), 0, 1) * clamp(z / 0.2, 0.3, 1);
   M.hills = clamp((36 * T - V.y0) / (12 * T), 0, 1) * clamp(z / 0.2, 0.3, 1);
+  // whatever is going on in town can be heard when it is on screen
+  UI.evS = (UI.evS || 0) + 1;
+  if (z > 0.15) for (const ev of RT.events) {
+    if (ev.k === 'parade' && ev.path) { const P = ev.path, q = pathAt(P, clamp(paradeHead(ev) - 200, 0, P.len)); AUDIO.world('drum', q.x, q.y); }
+    else if (ev.k === 'protest' && UI.evS % 8 === 0) AUDIO.world('chant', ev.x, ev.y);
+    else if (ev.k === 'works' && UI.evS % 6 === 0) AUDIO.world('drill', ev.x, ev.y);
+  }
   AUDIO.setZoom(clamp((z - 0.45) / 0.7, 0, 1));
   AUDIO.rich = S.level < 2 ? 0 : S.level < 5 ? 1 : S.level < 9 ? 2 : S.level < 14 ? 3 : 4;
   if (UI.inGame && z < 0.2 && !S.seen.city) S.seen.city = true;
@@ -267,8 +296,8 @@ function liveVal(k) {
     case 'coins': return fmt(S.coins);
     case 'stock': return stockOf(b) + ' / ' + capOf(b);
     case 'stockb': return capOf(b) ? stockOf(b) / capOf(b) : 0;
-    case 'rack': { const r = RT.rackAt[b]; return r ? r.stock + ' / ' + RACK_CAP[r.lv] + ' cases' : ''; }
-    case 'rackb': { const r = RT.rackAt[b]; return r ? r.stock / RACK_CAP[r.lv] : 0; }
+    case 'rack': { const r = RT.rackAt[b]; return r ? r.stock + ' / ' + rackCap(r) + ' cases' : ''; }
+    case 'rackb': { const r = RT.rackAt[b]; return r ? r.stock / rackCap(r) : 0; }
     case 'wt': return workerTask(findWorker(b));
     case 'ord': { const o = S.orders.find(q => q.id == b); return o ? orderStatus(o) : 'Delivered'; }
     case 'ordb': { const o = S.orders.find(q => q.id == b); return o ? (o.due - S.t) / (o.due - o.t0) : 0; }
@@ -310,13 +339,15 @@ function panelClick(e) {
   if (a === 'goto') { const [p, tab, id] = v.split(':'); openPanel(p, id || null, tab || null); return; }
   const P = PANELS[UI.panel.type]; if (P.click) P.click(a, v, el, UI.panel);
 }
-const UPG_ICON = { recv_carry: 'handtruck', recv_speed: 'boots', recv_hand: 'scanner', pick_carry: 'cart', pick_speed: 'boots', pick_hand: 'scanner', drive_load: 'pallet', drive_tune: 'gear', lead: 'book', brand: 'brush', catalogue: 'book', shelves: 'pallet' };
+const UPG_ICON = { recv_carry: 'handtruck', recv_speed: 'boots', recv_hand: 'scanner', pick_carry: 'cart', pick_speed: 'boots', pick_hand: 'scanner', drive_load: 'pallet', drive_tune: 'gear', lead: 'book', brand: 'brush', catalogue: 'book', shelves: 'pallet', recv_dock: 'door', drive_crates: 'crate', satnav: 'satnav', stack: 'rack', cool: 'snow', wash: 'drop', coffee: 'cup', tips: 'heart', grace: 'clock', forecast: 'ledger', loyalty: 'star', spirit: 'bunting' };
 function upgCard(id) {
   const u = UPG[id], k = upLv(id), done = k >= u.max;
   const title = u.tiers ? `${u.name}: ${u.tiers[k]}` : `${u.name} <span class="s">${k}/${u.max}</span>`;
   const desc = u.tiers ? (done ? u.desc(u.vals[k]) : `Next: <b>${u.tiers[k + 1]}</b>. ${u.desc(u.vals[k + 1])}`) : u.desc();
   return `<div class="card"><div class="row">${iconImg(UPG_ICON[id], 'lg')}<div class="grow"><div class="t">${title}</div><div class="s">${desc}</div></div>${done ? '<span class="chip ok">Best</span>' : buyBtn('up', id, u.cost(k), u.tiers ? 'Get' : 'Buy', needLv(u.lvl(k)))}</div></div>`;
 }
+const ros = (lv, hideNone) => lv || !hideNone ? `<i class="ros b${lv}" title="${lv ? MASTERY_NAME[lv - 1] : 'None yet'}"></i>` : '';
+const ros3 = lv => [1, 2, 3].map(k => `<i class="ros b${lv >= k ? k : 0}"></i>`).join('');
 const SUP_TEXT = {
   recv: 'Left alone, receivers unload any truck and wander to any rack. A lead sends them to the produce that is running low and the nearest rack with room, and they handle cases 20% quicker.',
   pick: 'Left alone, pickers visit racks in whatever order comes to mind, doubling back along the aisles. A supervisor plans each walk: nearest rack first, no wasted turns, 20% quicker hands.',
@@ -331,7 +362,7 @@ PANELS.team = {
     let h = `<div class="card"><div class="row"><img class="bimg" src="${figureURL(role, 'apple', false, false)}"><div class="grow"><div class="t">${ro.plural} · ${n}/${ro.max}</div><div class="s">${ro.does}</div></div>${n >= ro.max ? '<span class="chip ok">Full team</span>' : buyBtn('hire', role, hireCost(role, n), 'Hire')}</div></div>`;
     h += `<div class="card ${n < SUP_AT ? 'locked' : ''}"><div class="row"><img class="bimg" src="${figureURL('lead', 'orange', true, false)}"><div class="grow"><div class="t">${ro.lead}${S.sups[role] ? ' · ' + S.sups[role] : ''}</div><div class="s">${n < SUP_AT ? `Can be hired once you have ${SUP_AT} ${ro.plural.toLowerCase()} (you have ${n}).` : S.sups[role] ? `Looks after ${cov} of your ${n} ${ro.plural.toLowerCase()}${cov < n ? '. The rest still wander.' : '.'}` : 'Nobody is planning the work yet.'}</div></div>${n >= SUP_AT ? (supAllowed(role) ? buyBtn('sup', role, supCost(role, S.sups[role]), 'Hire') : '<span class="chip ok">All hired</span>') : ''}</div><p class="s" style="margin:.4rem 0 0">${SUP_TEXT[role]} Each one covers ${supCover()} people.</p></div>`;
     h += '<div class="sec">Kit</div>' + Object.keys(UPG).filter(id => UPG[id].group === role).map(upgCard).join('');
-    h += `<div class="sec">${ro.plural}</div>` + ws.map(w => `<div class="card"><div class="row"><img class="bimg" style="width:2.8rem;height:3.1rem" src="${figureURL(role, w.head, false, w.sup)}"><div class="grow"><div class="t">${esc(w.name)} ${w.sup ? '<span class="chip ok">Has a lead</span>' : n >= SUP_AT ? '<span class="chip">No lead</span>' : ''}</div><div class="s" data-live="wt:${w.id}"></div></div><button class="btn sm" data-a="who" data-v="${w.id}">${iconImg('eye', 'sm')}</button></div></div>`).join('');
+    h += `<div class="sec">${ro.plural}</div>` + ws.map(w => `<div class="card"><div class="row"><img class="bimg" style="width:2.8rem;height:3.1rem" src="${figureURL(role, w.head, false, w.sup)}"><div class="grow"><div class="t">${esc(w.name)}${ros(badgeOf(w), true)} ${w.sup ? '<span class="chip ok">Has a lead</span>' : n >= SUP_AT ? '<span class="chip">No lead</span>' : ''}</div><div class="s" data-live="wt:${w.id}"></div></div><button class="btn sm" data-a="who" data-v="${w.id}">${iconImg('eye', 'sm')}</button></div></div>`).join('');
     return h;
   },
   click(a, v, el) {
@@ -352,6 +383,7 @@ PANELS.worker = {
     h += `<div class="card"><div class="row">${iconImg('clipboard', 'lg')}<div class="grow"><div class="t">${w.sup ? 'Working to a plan' : 'Finding their own way'}</div><div class="s">${w.sup ? 'A lead plans this route. Watch the dotted line: nearest stop first.' : countOf(w.role) >= SUP_AT ? `No ${ROLES[w.role].lead} covers ${esc(w.name)} yet, so the route is anyone's guess.` : `With ${SUP_AT} ${ROLES[w.role].plural.toLowerCase()} you can hire a ${ROLES[w.role].lead} to plan routes.`}</div></div></div></div>`;
     if (w.role === 'drive') { const v = VEH[w.vl], nx = VEH[w.vl + 1]; h += `<div class="card"><div class="row"><img class="bimg" style="height:2.4rem" src="${vehURL(v.id)}"><div class="grow"><div class="t">${v.name}</div><div class="s">Carries ${v.cap} cases</div></div>${nx ? buyBtn('veh', w.id, nx.cost, nx.name, needLv(nx.lvl)) : '<span class="chip ok">Best</span>'}</div></div>`; }
     else h += `<p class="s">Carries ${carryOf(w.role)} cases a trip. Better kit is under Team.</p>`;
+    { const n = w.st ? w.st.n : 0, b = badgeOf(w), nx = WBADGE[b]; h += `<div class="card"><div class="row">${iconImg('boots', 'lg')}<div class="grow"><div class="t">${b ? MASTERY_NAME[b - 1] + ' badge' : 'No badge yet'} ${ros3(b)}</div><div class="s">${fmt(n)} cases handled${w.st && w.st.trips ? ' · ' + fmt(w.st.trips) + ' rounds' : ''}. ${nx ? `Next badge at ${fmt(nx)}.` : 'An old hand.'} Each badge makes ${esc(w.name)} 3% quicker.</div>${nx ? `<div class="bar" style="margin-top:.25rem"><i style="width:${(n / nx * 100).toFixed(1)}%"></i></div>` : ''}</div></div></div>`; }
     return h + `<div class="btns"><button class="btn sm" data-a="goto" data-v="team:${w.role}">${iconImg('team', 'sm')} All ${ROLES[w.role].plural.toLowerCase()}</button></div>`;
   },
   click(a, v, el) { if (a === 'veh') tryBuy(el, () => upVehicle(+v)); },
@@ -364,11 +396,13 @@ PANELS.warehouse = {
     let h = `<div class="card"><div class="row">${iconImg('warehouse', 'lg')}<div class="grow"><div class="t">${st.name}</div><div class="s">${S.racks.length} of ${slots} rack spots used${nx ? `. Next: <b>${nx.name}</b>, room for ${((nx.w - 6) / 2) * (nx.h / 2)} racks.` : '. As big as it gets.'}</div></div>${nx ? buyBtn('expand', '', nx.cost, 'Extend', needLv(nx.lvl)) : ''}</div></div>`;
     h += `<div class="card"><div class="row">${iconImg('door', 'lg')}<div class="grow"><div class="t">Receiving doors · ${S.doors}/${maxDoors()}</div><div class="s">Each door takes one farm truck at a time.${S.doors >= maxDoors() && S.doors < DOORS_MAX ? ' A bigger building has room for more.' : ''}</div></div>${S.doors < maxDoors() ? buyBtn('door', '', DOOR_COST[S.doors], 'Add') : ''}</div></div>`;
     h += `<div class="card"><div class="row">${iconImg('rack', 'lg')}<div class="grow"><div class="t">Racks · ${S.racks.length}</div><div class="s">${S.racks.length < slots ? `Tap an empty spot on the floor to put one up (${fmt(rackCost(S.racks.length))} coins). Tap a rack to make it bigger or change what it holds.` : 'Every spot is taken. Extend the building for more.'}</div></div><button class="btn sm" data-a="floor">${iconImg('eye', 'sm')}</button></div></div>`;
+    h += '<div class="sec">Fittings</div>' + Object.keys(UPG).filter(id => UPG[id].group === 'depot').map(upgCard).join('');
     h += '<div class="sec">On the racks</div>' + Object.keys(S.farms).sort((a, b) => PROD[a].i - PROD[b].i).map(p => `<div class="hbar">${iconImg(p)}<span class="nm">${PROD[p].name}</span>${capOf(p) || S.racks.some(r => r.next === p) ? liveBar('stockb:' + p) + `<span class="v" data-live="stock:${p}"></span>` : '<span class="chip bad">needs a rack</span>'}</div>`).join('');
     return h;
   },
   click(a, v, el) {
     if (a === 'expand') tryBuy(el, () => expand());
+    else if (a === 'up') tryBuy(el, () => buyUp(v));
     else if (a === 'door') tryBuy(el, () => buyDoor());
     else if (a === 'floor') { flyTo(viewTarget('warehouse'), 1); if (innerWidth < 700) closePanel(); }
   },
@@ -379,7 +413,7 @@ PANELS.rack = {
   body(p) {
     const r = RT.rackAt[p.id], pd = PROD[r.p], top = r.lv >= RACK_CAP.length - 1;
     return `<div class="card"><div class="row"><div class="grow"><div class="t" data-live="rack:${r.slot}"></div>${liveBar('rackb:' + r.slot, 'big')}</div></div></div>
-      <div class="card"><div class="row">${iconImg('rack', 'lg')}<div class="grow"><div class="t">${top ? 'Full-height racking' : 'Taller racking'}</div><div class="s">${top ? `Holds ${RACK_CAP[r.lv]} cases.` : `Holds ${RACK_CAP[r.lv + 1]} cases instead of ${RACK_CAP[r.lv]}.`}</div></div>${top ? '<span class="chip ok">Best</span>' : buyBtn('uprack', r.slot, rackUpCost(pd, r.lv), 'Build')}</div></div>
+      <div class="card"><div class="row">${iconImg('rack', 'lg')}<div class="grow"><div class="t">${top ? 'Full-height racking' : 'Taller racking'}</div><div class="s">${top ? `Holds ${rackCap(r)} cases.` : `Holds ${rackCap({ lv: r.lv + 1 })} cases instead of ${rackCap(r)}.`}</div></div>${top ? '<span class="chip ok">Best</span>' : buyBtn('uprack', r.slot, rackUpCost(pd, r.lv), 'Build')}</div></div>
       <div class="sec">What it holds</div>${prodGrid(r.p, r.next)}<p class="s">${r.next ? `Switching to <b>${PROD[r.next].name}</b> as soon as the last few ${pd.name.toLowerCase()} have been picked.` : 'Pick another produce and the rack switches over. What is on it moves to your other racks of the same kind.'}</p>`;
   },
   click(a, v, el, p) { if (a === 'uprack') tryBuy(el, () => upRack(+v)); else if (a === 'prod') { setRackProduct(p.id, v); AUDIO.sfx('buy'); renderPanel(true); } },
@@ -387,7 +421,7 @@ PANELS.rack = {
 PANELS.slot = {
   valid: p => slotOpen(p.id) && !RT.rackAt[p.id],
   head: () => `${iconImg('rack')}<h2>Empty spot<small>Room for a rack</small></h2>`,
-  body() { return `<p class="p">A new rack costs ${costHtml(rackCost(S.racks.length))} and holds ${RACK_CAP[0]} cases. What should it hold?</p>${prodGrid(null, null)}<p class="s">More racks of the same produce mean it runs out less often, and the farm truck can bring a full load.</p>`; },
+  body() { return `<p class="p">A new rack costs ${costHtml(rackCost(S.racks.length))} and holds ${rackCap({ lv: 0 })} cases. What should it hold?</p>${prodGrid(null, null)}<p class="s">More racks of the same produce mean it runs out less often, and the farm truck can bring a full load.</p>`; },
   click(a, v, el, p) {
     if (a !== 'prod') return;
     el.dataset.c = rackCost(S.racks.length);
@@ -401,16 +435,18 @@ PANELS.farms = {
     for (const pd of PRODUCTS) {
       const f = S.farms[pd.id], wf = W.farms[pd.id], sel = p.id === pd.id ? 'sel' : '';
       if (f) {
-        h += `<div class="card ${sel}"><div class="row">${iconImg(pd.id, 'lg')}<div class="grow"><div class="t">${pd.name} <span class="s">${iconImg('coin', 'sm')}${pd.price} a case</span></div><div class="s">${f.trucks > 1 ? f.trucks + ' × ' : ''}${TRUCK_NAME[f.lv]} · ${TRUCK_CAP[f.lv]} cases a run</div><div class="s" data-live="truck:${pd.id}"></div></div>${findBtn(wf.cx, wf.cy, 0.5)}</div>
+        h += `<div class="card ${sel}"><div class="row">${iconImg(pd.id, 'lg')}<div class="grow"><div class="t">${pd.name} ${ros3(masteryOf(pd.id))} <span class="s">${iconImg('coin', 'sm')}${fmt(Math.round(casePrice(pd.id) * 10) / 10)} a case</span></div><div class="s">${f.trucks > 1 ? f.trucks + ' × ' : ''}${TRUCK_NAME[f.lv]} · ${TRUCK_CAP[f.lv]} cases a run</div><div class="s" data-live="truck:${pd.id}"></div></div>${findBtn(wf.cx, wf.cy, 0.5)}</div>
           <div class="hbar">${capOf(pd.id) ? liveBar('stockb:' + pd.id) + `<span class="v" data-live="stock:${pd.id}"></span>` : '<span class="chip bad">needs a rack in the depot</span>'}</div>
-          <div class="row wrap" style="margin-top:.35rem">${f.lv < TRUCK_CAP.length - 1 ? buyBtn('truck', pd.id, farmTruckCost(pd, f.lv), `${TRUCK_NAME[f.lv + 1]} (${TRUCK_CAP[f.lv + 1]})`) : '<span class="chip ok">Biggest truck</span>'}${f.trucks < FARM_TRUCKS_MAX ? buyBtn('extra', pd.id, farmExtraCost(pd, f.trucks), 'Another truck') : ''}</div></div>`;
+          <div class="row wrap" style="margin-top:.35rem">${f.lv < TRUCK_CAP.length - 1 ? buyBtn('truck', pd.id, farmTruckCost(pd, f.lv), `${TRUCK_NAME[f.lv + 1]} (${TRUCK_CAP[f.lv + 1]})`) : '<span class="chip ok">Biggest truck</span>'}${f.trucks < FARM_TRUCKS_MAX ? buyBtn('extra', pd.id, farmExtraCost(pd, f.trucks), 'Another truck') : ''}${(f.g || 0) < GRADES.length - 1 ? buyBtn('grade', pd.id, farmGradeCost(pd, f.g || 0), GRADES[(f.g || 0) + 1] + ' grade') : '<span class="chip ok">Prize-winning</span>'}</div>
+          <div class="s" style="margin-top:.25rem">${GRADES[f.g || 0]} grade. ${masteryOf(pd.id) < 3 ? `${fmt(S.stats.byProd[pd.id] || 0)} of ${fmt(MASTERY[masteryOf(pd.id)])} cases to the ${MASTERY_NAME[masteryOf(pd.id)].toLowerCase()} rosette.` : 'Gold rosette: nobody does it better.'}</div></div>`;
       } else if (pd.i <= S.level) {
         h += `<div class="card ${sel}"><div class="row">${iconImg(pd.id, 'lg')}<div class="grow"><div class="t">${pd.name} farm</div><div class="s">Sells for ${iconImg('coin', 'sm')}${pd.price} a case. Sign them up and a truck starts running.</div></div>${findBtn(wf.cx, wf.cy, 0.5)}${buyBtn('contract', pd.id, farmCost(pd), 'Sign')}</div></div>`;
       } else if (locked++ < 2) h += `<div class="card locked"><div class="row">${iconImg(pd.id, 'lg')}<div class="grow"><div class="t">${pd.name} farm</div><div class="s">Opens its gate at ${lvl1(pd.i)}.</div></div>${iconImg('lock')}</div></div>`;
     }
-    return h;
+    return h + `<p class="s">A better <b>grade</b> makes every case worth ${Math.round(GRADE_PAY * 100)}% more. Every <b>rosette</b>, earned by delivering plenty of one kind, adds ${Math.round(MASTERY_PAY * 100)}% for good.</p>`;
   },
   click(a, v, el) {
+    if (a === 'grade') { tryBuy(el, () => upFarmGrade(v)); return; }
     if (a === 'contract') { if (tryBuy(el, () => contractFarm(v))) toast(`Now give ${PROD[v].name} a rack: tap an empty spot on the depot floor.`, false, 'rack'); }
     else if (a === 'truck') tryBuy(el, () => upFarmTruck(v));
     else if (a === 'extra') tryBuy(el, () => addFarmTruck(v));
@@ -427,11 +463,11 @@ PANELS.customers = {
     let h = '', locked = 0;
     for (const c of list) {
       const cs = S.cust[c.id], ct = CTYPES[c.type], wc = W.cust[c.id], sel = p.id === c.id ? 'sel' : '', fb = findBtn(wc.x, wc.y - 40, 0.55);
-      if (cs && cs.signed) { const nx = STAR_AT[cs.stars]; h += `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${stars(cs.stars)} ${cs.done} on time${nx ? ` · next star at ${nx}` : ''}</div><div class="s" data-live="cust:${c.id}"></div></div>${fb}</div></div>`; }
+      if (cs && cs.signed) { const nx = STAR_AT[cs.stars] && starNeed(cs.stars); h += `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${stars(cs.stars)} ${cs.done} on time${nx ? ` · next star at ${nx}` : ''}</div><div class="s" data-live="cust:${c.id}"></div></div>${fb}</div></div>`; }
       else if (custAvail(c)) h += `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${ct.name} · orders ${ct.size[0]}–${ct.size[1]} cases of ${WANT_TEXT[ct.want]}</div></div>${fb}${buyBtn('sign', c.id, custCost(c), 'Sign')}</div></div>`;
       else if (locked++ < 3) h += `<div class="card locked"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${ct.name} · will talk to you at ${lvl1(c.lvl)}</div></div>${iconImg('lock')}</div></div>`;
     }
-    return h + '<p class="s">Deliver on time for a 25% tip. On-time orders earn loyalty stars, and every star makes that customer order more.</p>';
+    return h + `<p class="s">Deliver on time for a ${Math.round(tipRate() * 100)}% tip. On-time orders earn loyalty stars, and every star makes that customer order more.</p>`;
   },
   click(a, v, el) { if (a === 'sign') tryBuy(el, () => signCustomer(v)); },
 };
@@ -463,7 +499,7 @@ PANELS.fleet = {
 };
 function unlocksAt(L) {
   const out = [];
-  if (L < 20) out.push([PRODUCTS[L].id, PRODUCTS[L].name + ' farm']);
+  if (L < NP) out.push([PRODUCTS[L].id, PRODUCTS[L].name + ' farm']);
   for (const c of CUSTOMERS) if (c.lvl === L && !c.town) out.push([CTYPES[c.type].icon, c.name]);
   for (const s of STAGES) if (s.lvl === L && s.cost) out.push(['warehouse', s.name]);
   for (const v of VEH) if (v.lvl === L && v.cost) out.push(['truck', v.name]);
@@ -472,16 +508,24 @@ function unlocksAt(L) {
   return out;
 }
 PANELS.office = {
-  tabs: () => [['up', 'Improvements'], ['ledger', 'Ledger'], ['goals', 'Goals']],
+  tabs: () => [['up', 'Improvements'], ['ledger', 'Ledger'], ['goals', 'Goals'], ['scrap', 'Scrapbook']],
   head: () => `${iconImg('ledger')}<h2>Office<small>${lvl1(S.level)} · ${fmt(S.stats.cases)} cases delivered</small></h2>`,
   body(p) {
-    if (p.tab === 'up') return Object.keys(UPG).filter(id => UPG[id].group === 'office').map(upgCard).join('') + '<p class="s">Kit for receivers, pickers and drivers is under Team.</p>';
+    if (p.tab === 'up') return Object.keys(UPG).filter(id => UPG[id].group === 'office').map(upgCard).join('') + '<p class="s">Kit for receivers, pickers and drivers is under Team. Fittings for the building are under Depot.</p>';
     if (p.tab === 'ledger') {
       const st = S.stats, tot = st.onTime + st.late, by = Object.keys(st.byProd).sort((a, b) => st.byProd[b] - st.byProd[a]).slice(0, 8), mx = by.length ? st.byProd[by[0]] : 1;
       return `<div class="tiles"><div class="tile"><b>${fmt(st.earned)}</b>coins earned</div><div class="tile"><b data-live="rate"></b>coins a minute</div><div class="tile"><b>${fmt(st.cases)}</b>cases delivered</div>
         <div class="tile"><b>${fmt(st.orders)}</b>orders</div><div class="tile"><b>${tot ? Math.round(st.onTime / tot * 100) + '%' : '—'}</b>on time</div><div class="tile"><b data-live="time"></b>played</div></div>
         <div class="sec">Takings, last half hour</div><div class="chartbox"><canvas id="ledgerChart"></canvas></div>
         <div class="sec">Best sellers</div>${by.map(id => `<div class="hbar">${iconImg(id)}<span class="nm">${PROD[id].name}</span><div class="trk"><i style="width:${(st.byProd[id] / mx * 100).toFixed(1)}%"></i></div><span class="v">${fmt(st.byProd[id])}</span></div>`).join('') || '<p class="s">Nothing delivered yet.</p>'}`;
+    }
+    if (p.tab === 'scrap') {
+      const got = MILESTONES.filter(m => S.badges[m.id]).length, kinds = Object.keys(EVK);
+      let h = `<div class="tiles"><div class="tile"><b>${got}/${MILESTONES.length}</b>pages filled</div><div class="tile"><b>${rosettes()}</b>rosettes</div><div class="tile"><b>${fmt(S.stats.big || 0)}</b>big days saved</div></div>`;
+      h += '<div class="sec">Rosettes</div><div class="row wrap">' + (Object.keys(S.farms).sort((a, b) => PROD[a].i - PROD[b].i).map(id => `<span class="chip">${iconImg(id, 'sm')}${ros3(masteryOf(id))}</span>`).join('') || '<span class="s">Sign a farm to start.</span>') + '</div>';
+      h += '<div class="sec">Seen around town</div><div class="row wrap">' + kinds.map(k => `<span class="chip ${S.sights[k] ? 'ok' : ''}" style="${S.sights[k] ? '' : 'opacity:.5'}">${iconImg(S.sights[k] ? EVK[k].icon : 'lock', 'sm')}${S.sights[k] ? EVK[k].name + ' ×' + S.sights[k] : '???'}</span>`).join('') + '</div>';
+      h += '<div class="sec">Milestones</div><div class="scrap">' + MILESTONES.slice().sort((a, b) => (S.badges[b.id] ? 1 : 0) - (S.badges[a.id] ? 1 : 0)).map(m => { const done = S.badges[m.id], have = Math.min(m.need, m.have()); return `<div class="card ${done ? 'sel' : 'todo'}"><div class="row">${iconImg(m.icon)}<div class="grow"><div class="t" style="font-size:.85rem">${esc(m.name)}</div><div class="s">${m.text}</div>${done ? '<span class="chip ok">Done</span>' : `<div class="bar" style="margin-top:.2rem"><i style="width:${(have / m.need * 100).toFixed(1)}%"></i></div><div class="s">${fmt(have)}/${fmt(m.need)}</div>`}</div></div></div>`; }).join('') + '</div>';
+      return h + '<p class="s">Every milestone pays a prize the moment it is reached.</p>';
     }
     const pr = levelProgress();
     let h = pr ? `<div class="card sel"><div class="t">${lvl1(S.level)} → ${lvl1(S.level + 1)}</div>${pr.parts.map(q => `<div class="req" style="margin-top:.3rem">${iconImg(q.icon)}<span style="width:9rem">${q.label}</span><span>${fmt(q.have)}/${fmt(q.need)}</span><div class="bar"><i style="width:${(q.have / q.need * 100).toFixed(1)}%"></i></div></div>`).join('')}<div class="s" style="margin-top:.3rem">Prize: ${iconImg('coin', 'sm')}${fmt(nice(WL(S.level + 1) * 0.25))}</div></div>`
@@ -506,7 +550,7 @@ PANELS.orders = {
   head: () => `${iconImg('orders')}<h2>Orders<small>${S.orders.length} open</small></h2>`,
   body() {
     if (!S.orders.length) return '<p class="p">No open orders just now. More customers keep the team busy: see <b>Customers</b>.</p>';
-    return S.orders.map(o => { const c = CUST[o.c], wc = W.cust[o.c]; return `<div class="card"><div class="row">${iconImg(CTYPES[c.type].icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s" data-live="ord:${o.id}"></div></div>${findBtn(wc.x, wc.y - 40, 0.55)}</div><div class="row wrap">${o.lines.map((l, i) => `<span class="chip">${iconImg(l.p, 'sm')}<span data-live="ol:${o.id}/${i}"></span></span>`).join('')}</div>${liveBar('ordb:' + o.id)}</div>`; }).join('');
+    return S.orders.slice().sort((a, b) => (b.big ? 1 : 0) - (a.big ? 1 : 0)).map(o => { const c = CUST[o.c], wc = W.cust[o.c]; return `<div class="card ${o.big ? 'sel' : ''}"><div class="row">${iconImg(o.big ? 'gift' : CTYPES[c.type].icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}${o.big ? ` <span class="chip ok">${o.big.what}</span>` : ''}</div><div class="s" data-live="ord:${o.id}"></div></div>${findBtn(wc.x, wc.y - 40, 0.55)}</div><div class="row wrap">${o.lines.map((l, i) => `<span class="chip">${iconImg(l.p, 'sm')}<span data-live="ol:${o.id}/${i}"></span></span>`).join('')}</div>${liveBar('ordb:' + o.id)}</div>`; }).join('');
   },
 };
 
@@ -529,6 +573,7 @@ function onWorldTap(sx, sy) {
   else if (hit.type === 'staging') openPanel('orders');
   else if (hit.type === 'warehouse') { flyTo(viewTarget('warehouse'), 1.1); AUDIO.sfx('whoosh'); }
   else if (hit.type === 'town') openPanel('fleet', null, 'towns');
+  else if (hit.type === 'event') showEvent(hit.ev);
 }
 
 // if the thing just tapped would sit under the panel, slide the map so that it does not
@@ -619,7 +664,22 @@ function onGameEvent(e) {
     case 'tip': AUDIO.world('tip', e.x, e.y); if (e.coins > 0) fxText(e.x, e.y - 22, 'On time! +' + fmt(e.coins), '#c8f0a8', 'clock'); break;
     case 'short': fxText(e.x, e.y, 'Sent short: ' + e.n + ' missing', '#ffb0a0'); AUDIO.world('late', e.x, e.y); break;
     case 'donate': toast(`${e.n} cases of ${PROD[e.p].name.toLowerCase()} had no shelf to go to, so they went to the Marigold food bank.`, false, e.p); break;
-    case 'late': AUDIO.world('late', e.x, e.y); fxText(e.x, e.y - 22, 'Late… no tip', '#ffb0a0'); break;
+    case 'late': AUDIO.world('late', e.x, e.y); fxText(e.x, e.y - 22, e.big ? 'Too late for the big day' : 'Late… no tip', '#ffb0a0'); break;
+    case 'honk': AUDIO.world('carhorn', e.x, e.y); break;
+    case 'detour': AUDIO.world('detour', e.x, e.y); fxText(e.x, e.y - 30, 'Detour!', '#ffe9a0', 'detour'); break;
+    case 'event': {
+      const ev = e.ev, k = EVK[ev.k]; AUDIO.sfx('event'); if (ev.x) fxRing(ev.x, ev.y, '#f8d048', 90);
+      toast(`<b>${k.name}.</b> ${esc(ev.text)}`, false, k.icon);
+      if (k.road && ev.k !== 'lights' && ev.k !== 'breakdown' && !S.seen.detour) { S.seen.detour = true; setTimeout(() => { if (UI.inGame) toast(S.up.satnav || S.sups.drive ? 'Your drivers have heard about the closed road and will plan round it.' : 'Your drivers only find a closed road when they reach it. A <b>Dispatcher</b> or <b>sat-navs</b> (Team → Drivers) lets them plan ahead.', false, 'satnav'); }, 5200); }
+      break;
+    }
+    case 'eventend': { const ev = e.ev, k = EVK[ev.k]; AUDIO.sfx('eventend'); if (k.road) toast(ev.k === 'lights' ? `The lights on ${esc(ev.road)} are working again.` : `${esc(ev.road)} is clear again.`, false, k.icon); break; }
+    case 'mastery': AUDIO.sfx('rosette'); fxBurst(e.x, e.y, ['#c98a4c', '#cfd5dc', '#f8c838'][e.lv - 1], 16, 110); celebrate({ title: `${MASTERY_NAME[e.lv - 1]} rosette: ${PROD[e.p].name}`, sub: `Worth ${Math.round(MASTERY_PAY * 100)}% more a case, for good`, icon: 'rosette' }); break;
+    case 'badge': AUDIO.world('tip', e.x, e.y); fxBurst(e.x, e.y - 14, '#f8d048', 10); toast(`${esc(e.w.name)} has earned a <b>${MASTERY_NAME[e.lv - 1].toLowerCase()} badge</b> and works a little quicker.`, false, 'boots'); break;
+    case 'big': AUDIO.sfx('bigorder'); fxRing(e.x, e.y, '#f5a020', 80); toast(`<b>${esc(CUST[e.c].name)}</b> needs ${e.o.n} cases for ${e.o.big.what}. On time pays more than double.`, false, 'gift'); break;
+    case 'bigdone': AUDIO.sfx('star'); fxBurst(e.x, e.y, '#f5a020', 18, 120); celebrate({ title: 'Saved the day!', sub: `${e.what[0].toUpperCase() + e.what.slice(1)} · +${fmt(e.coins)}`, icon: 'gift' }); break;
+    case 'grade': AUDIO.sfx('built'); fxBurst(e.x, e.y, '#c8f0a8', 14, 90); toast(`The ${PROD[e.p].name.toLowerCase()} farm now grows <b>${GRADES[e.g].toLowerCase()}</b> produce.`, false, e.p); break;
+    case 'milestone': AUDIO.sfx('quest'); toast(`Scrapbook: <b>${esc(e.m.name)}</b> · ${iconImg('coin', 'sm')}+${fmt(e.prize)}`, false, e.m.icon); break;
     case 'star': AUDIO.sfx('star'); fxBurst(e.x, e.y, '#f8d048', 16, 110); toast(`${esc(CUST[e.c].name)} gave you a loyalty star. Their orders just got bigger.`, false, 'star'); break;
     case 'hire': AUDIO.sfx('hire'); fxBurst(e.x, e.y - 14, '#fbf3df', 10); if (e.lead) toast(`Your ${ROLES[e.role].lead} has started. Watch the team fall into step.`, false, 'clipboard'); break;
     case 'buy': AUDIO.sfx('buy'); break;
@@ -638,11 +698,11 @@ function onGameEvent(e) {
     case 'level': {
       const L = e.level, u = unlocksAt(L);
       AUDIO.duck(1.4); AUDIO.sfx('level'); UI.hush = 0.5;
-      celebrate({ title: lvl1(L) + '!', sub: L < 20 ? PRODUCTS[L].name + ' unlocked' : 'Onwards', icon: L < 20 ? PRODUCTS[L].id : 'star', big: true }, () => {
+      celebrate({ title: lvl1(L) + '!', sub: L < NP ? PRODUCTS[L].name + ' unlocked' : 'Onwards', icon: L < NP ? PRODUCTS[L].id : 'star', big: true }, () => {
         UI.paused = true;
-        modal(`<div class="burst">${iconImg(L < 20 ? PRODUCTS[L].id : 'star', 'xl')}</div><h2>${lvl1(L)}!</h2><p class="p">A prize of ${iconImg('coin', 'sm')}<b>${fmt(e.prize)}</b> for the company.${L < 20 ? ` The <b>${PRODUCTS[L].name}</b> farm is ready to sign.` : ''}</p>` +
+        modal(`<div class="burst">${iconImg(L < NP ? PRODUCTS[L].id : 'star', 'xl')}</div><h2>${lvl1(L)}!</h2><p class="p">A prize of ${iconImg('coin', 'sm')}<b>${fmt(e.prize)}</b> for the company.${L < NP ? ` The <b>${PRODUCTS[L].name}</b> farm is ready to sign.` : ''}</p>` +
           (u.length ? `<div class="sec">New this level</div><div class="row wrap" style="justify-content:center">${u.map(([ic, n]) => `<span class="chip">${iconImg(ic, 'sm')}${esc(n)}</span>`).join('')}</div>` : '') +
-          `<div class="btns"><button class="btn green" data-a="ok">Onwards!</button>${L < 20 ? '<button class="btn" data-a="farm">Go to Farms</button>' : ''}</div>`, a => { closeModal(); if (a === 'farm') openPanel('farms', PRODUCTS[L].id); });
+          `<div class="btns"><button class="btn green" data-a="ok">Onwards!</button>${L < NP ? '<button class="btn" data-a="farm">Go to Farms</button>' : ''}</div>`, a => { closeModal(); if (a === 'farm') openPanel('farms', PRODUCTS[L].id); });
       });
       saveGame(); break;
     }
@@ -650,7 +710,7 @@ function onGameEvent(e) {
       AUDIO.duck(1.6); AUDIO.sfx('level');
       celebrate({ title: "The Pride of Marigold!", sub: 'Every level complete', icon: 'star', big: true }, () => {
         UI.paused = true;
-        modal(`<div class="burst">${iconImg('star', 'xl')}</div><h2>The Pride of Marigold!</h2><p class="p">From one rack of apples to a company that feeds three towns. You played for <b>${fmtTime(S.playTime)}</b>, delivered <b>${fmt(S.stats.cases)}</b> cases and earned <b>${fmt(S.stats.earned)}</b> coins.<br><br>The company keeps running: every ${fmt(crateNeed())} cases from here earns a <b>Golden Crate</b> and a prize.</p><div class="btns"><button class="btn green" data-a="ok">Keep moving</button></div>`, () => closeModal());
+        modal(`<div class="burst">${iconImg('star', 'xl')}</div><h2>The Pride of Marigold!</h2><p class="p">From one rack of apples to a company that feeds six towns. You played for <b>${fmtTime(S.playTime)}</b>, delivered <b>${fmt(S.stats.cases)}</b> cases and earned <b>${fmt(S.stats.earned)}</b> coins.<br><br>The company keeps running: every ${fmt(crateNeed())} cases from here earns a <b>Golden Crate</b> and a prize.</p><div class="btns"><button class="btn green" data-a="ok">Keep moving</button></div>`, () => closeModal());
       });
       saveGame(); break;
     }
@@ -666,7 +726,7 @@ function handleBack() {
 }
 function slotInfo(s) {
   const d = readSlot(s); if (!d) return null;
-  const team = d.workers.length, newest = PRODUCTS[Math.min(19, d.level)].id;
+  const team = d.workers.length, newest = PRODUCTS[Math.min(NP - 1, d.level)].id;
   return { d, icon: newest, text: `${lvl1(d.level)} · team of ${team} · ${fmt(d.coins)} coins`, sub: `Played ${fmtTime(d.playTime)} · saved ${new Date(d.savedAt || d.created).toLocaleString()}` };
 }
 function openSlots(mode) {
@@ -770,12 +830,15 @@ function openHelp(fromPause) {
     <p>${iconImg('barn', 'sm')} <b>Farms</b> send trucks of produce to your depot. A truck only sets off when there's room on the racks for a decent load.</p>
     <p>${iconImg('handtruck', 'sm')} <b>Receivers</b> unload at the dock doors on the left and stock the <b>racks</b>.</p>
     <p>${iconImg('orders', 'sm')} <b>Customers</b> around Marigold send orders. <b>Pickers</b> walk the racks, pick each order and stage it on the yellow floor by the delivery doors.</p>
-    <p>${iconImg('bike', 'sm')} <b>Drivers</b> load staged orders and deliver them. On time earns a <b>25% tip</b> and counts towards a loyalty star.</p>
+    <p>${iconImg('bike', 'sm')} <b>Drivers</b> load staged orders and deliver them. On time earns a <b>tip</b> and counts towards a loyalty star.</p>
     <p>${iconImg('rack', 'sm')} <b>Tap an empty spot</b> on the floor to put up a rack. Tap a rack to make it taller or change what it holds. Customers only ask for what you have in stock, so an empty rack is money left on the table.</p>
     <p>${iconImg('clipboard', 'sm')} With <b>five</b> of any job you can hire a <b>lead</b>. Without one the team wanders: any rack, any order of stops. With one they take the shortest route. Tap anyone to see their route as a dotted line.</p>
     <p>${iconImg('star', 'sm')} Delivered cases fill the <b>goal</b> at the top. Each level opens a new farm, more customers and better kit.</p>
     <p>${iconImg('map', 'sm')} The three buttons on the right jump between the <b>depot</b>, the <b>city</b> and the whole <b>region</b>. Zoom out and the roof goes back on; zoom in and it lifts off.</p>
     <p>${iconImg('truck', 'sm')} Far-off towns need their own trucks: see <b>Fleet → Out of town</b> later on.</p>
+    <p>${iconImg('cone', 'sm')} Marigold has a life of its own. <b>Parades, protests and roadworks</b> close streets, and now and then the <b>traffic lights fail</b>. Drivers with a <b>Dispatcher</b> or a <b>sat-nav</b> plan round a closed road; the rest find out when they get there.</p>
+    <p>${iconImg('gift', 'sm')} Sometimes a customer has a <b>big day</b>: a large order, wanted soon, that pays more than double if it's on time.</p>
+    <p>${iconImg('rosette', 'sm')} Deliver plenty of one kind of produce to earn its <b>rosettes</b>, and pay a farm to grow a better <b>grade</b>. Both make every case worth more. The <b>Scrapbook</b> in the Office keeps your milestones.</p>
     <p>👆 Drag to look around, pinch to zoom, double-tap to zoom in. The company only runs while the game is open.</p></div>
     <div class="btns"><button class="btn green" data-a="ok">Got it</button></div>`, () => { if (fromPause) openPause(); else closeModal(); }, () => { if (fromPause) openPause(); else closeModal(); });
 }

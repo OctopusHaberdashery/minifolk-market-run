@@ -21,6 +21,7 @@ function startGame(slot, fresh) {
   else { CAM.x = wh.x; CAM.y = wh.y; CAM.z = wh.z * 0.6; clampCam(); flyTo(wh, 1.4); }
   saveT = 0; saveGame(); keepAwake();
   if (fresh) setTimeout(() => { if (UI.inGame && S.playTime < 30) toast('Welcome to Marigold! Your first apple truck is on its way.', false, 'apple'); }, 3400);
+  else setTimeout(morningPost, 2200);
 }
 function toTitle() {
   UI.inGame = false; UI.paused = false;

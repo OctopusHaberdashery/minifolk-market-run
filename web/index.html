@@ -90,6 +90,12 @@ canvas#game{position:fixed;top:0;right:0;bottom:0;left:0;display:block;touch-act
 .pill.alert{font-size:.85rem;padding:.15rem .6rem .15rem .2rem;cursor:pointer;font-family:inherit;color:var(--ink)}
 .pill.alert .ico{width:1.5rem;height:1.5rem}
 .pill.alert.good{background:#dff3c8}
+.pill.alert.ev{background:#ffe9a0}
+.pill.alert.big{background:#ffe9a0;animation:nudge 2.4s ease-in-out infinite}
+.ros{display:inline-block;width:1.1rem;height:1.1rem;vertical-align:-.2rem;border-radius:50%;border:2px solid var(--ink);margin-left:.1rem}
+.ros.b1{background:#c98a4c}.ros.b2{background:#cfd5dc}.ros.b3{background:#f8c838}.ros.b0{background:transparent;opacity:.25}
+.scrap{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:.4rem}
+.scrap .card{margin:0}.scrap .card.todo{opacity:.62}
 .pill.alert.bad{background:#ffe0d6;animation:nudge 2.4s ease-in-out infinite}
 @keyframes nudge{0%,88%,100%{transform:none}92%{transform:rotate(-4deg)}96%{transform:rotate(4deg)}}
 .warnbox{margin-top:.5rem;padding:.45rem .55rem;background:#fff0e8;border:2px solid #c8302a;border-radius:.8rem}
@@ -316,7 +322,7 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
   </div>
   <div class="menu" id="mainMenu"></div>
 </div>
-<div class="ver">v0.1</div>
+<div class="ver">v0.2</div>
 
 <div id="hud" class="hidden">
   <div class="topbar">
@@ -369,6 +375,7 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
 <script src="js/map.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/traffic.js"></script>
+<script src="js/events.js"></script>
 <script src="js/figure.js"></script>
 <script src="js/render.js"></script>
 <script src="js/audio.js"></script>

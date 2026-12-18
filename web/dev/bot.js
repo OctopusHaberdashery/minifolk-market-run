@@ -39,6 +39,7 @@ function botOptions() {
     const f = S.farms[p];
     if (f.lv < TRUCK_CAP.length - 1) add('truck', farmTruckCost(PROD[p], f.lv), () => upFarmTruck(p), false, p);
     if (f.trucks < FARM_TRUCKS_MAX) add('truck2', farmExtraCost(PROD[p], f.trucks), () => addFarmTruck(p), false, p);
+    if ((f.g || 0) < GRADES.length - 1) add('grade', farmGradeCost(PROD[p], f.g || 0), () => upFarmGrade(p), false, p);
   }
   if (S.doors < maxDoors()) add('door', DOOR_COST[S.doors], () => buyDoor());
   for (const w of workersOf('drive')) { const v = VEH[w.vl + 1]; if (v && S.level >= v.lvl) add('veh', v.cost, () => upVehicle(w.id)); }
@@ -80,6 +81,7 @@ function botWeight(o) {
   if (k === 'cust') return busy > 1.2 ? 0.25 : 2.2;
   if (k.startsWith('lead_')) return 2.5;
   if (k === 'expand') return 0.8;
+  if (k === 'grade') return 0.9;
   if (k === 'hauler' || k === 'haulup') return 0.5 + 2 * NEED.drive;
   return 1;                                                                             // office improvements and the rest
 }

@@ -132,8 +132,8 @@ AUDIO.grid = function (t) {
   const g = AUDIO.nextBeat + Math.ceil((t - AUDIO.nextBeat) / sub - 1e-6) * sub;
   return g - t > sub * 1.01 ? t : g;
 };
-const ON_GRID = { thunk: 1, shelf: 1, pick: 1, stage: 1, coin: 1, plink: 1, ready: 1, order: 1 };
-const LIMIT = { thunk: 0.1, shelf: 0.1, pick: 0.08, stage: 0.14, coin: 0.16, plink: 0.02, ready: 0.3, order: 0.25, tip: 0.3, late: 0.6, engine: 0.5, bell: 0.5, moped: 0.5, beep: 1.5, hiss: 0.6, horn: 2, carhorn: 1.5, step: 0.05 };
+const ON_GRID = { drum: 1, thunk: 1, shelf: 1, pick: 1, stage: 1, coin: 1, plink: 1, ready: 1, order: 1 };
+const LIMIT = { thunk: 0.1, shelf: 0.1, pick: 0.08, stage: 0.14, coin: 0.16, plink: 0.02, ready: 0.3, order: 0.25, tip: 0.3, late: 0.6, engine: 0.5, bell: 0.5, moped: 0.5, beep: 1.5, hiss: 0.6, horn: 2, carhorn: 1.5, step: 0.05, drum: 0.2, chant: 1.5, drill: 1, detour: 1.2, event: 1, eventend: 1, rosette: 0.6, bigorder: 1 };
 
 // A sound that happens somewhere in the world: only heard if it is on screen, louder the closer the camera is,
 // and to the left or right as it is on the screen.
@@ -199,6 +199,24 @@ AUDIO.sfx = function (name, arg, vol, pan) {
     case 'hiss': noise(d, t, 0.45, 0.09, 5200, 0.6, 'highpass'); tone(d, 'sine', 95, 55, t + 0.05, 0.18, 0.2); noise(d, t + 0.05, 0.08, 0.1, 500, 1, 'lowpass'); break;
     case 'horn': tone(d, 'sawtooth', 220, 218, t, 0.55, 0.06, 0.04, 1100); tone(d, 'sawtooth', 277, 275, t, 0.55, 0.05, 0.04, 1100); break;
     case 'carhorn': tone(d, 'square', 415, 415, t, 0.14, 0.03, 0.01, 1500); tone(d, 'square', 523, 523, t, 0.14, 0.03, 0.01, 1500); break;
+    // ---- things going on in town
+    // a marching band going by: boom, tap-tap, and a brass note every bar
+    case 'drum': {
+      const k = AUDIO.drumN = (AUDIO.drumN || 0) + 1;
+      if (k % 2) tone(d, 'sine', 122, 52, t, 0.16, 0.22); else { noise(d, t, 0.07, 0.12, 1900, 1.2); noise(d, t + BEAT / 2, 0.05, 0.07, 2100, 1.2); }
+      if (k % 4 === 1) { const f = chordTone(1, (k >> 2) % 4); tone(d, 'sawtooth', f, f, t, 0.27, 0.05, 0.02, 1400); tone(d, 'sawtooth', f * 1.5, f * 1.5, t, 0.27, 0.03, 0.02, 1400); }
+      break;
+    }
+    // a crowd chanting: five syllables, no words
+    case 'chant': [0, 0.22, 0.44, 0.8, 1.02].forEach((o, i) => { const f = [196, 196, 233, 196, 175][i]; tone(d, 'sawtooth', f, f * 0.97, t + o, 0.17, 0.035, 0.02, 700); tone(d, 'sawtooth', f * 1.51, f * 1.46, t + o, 0.17, 0.02, 0.02, 800); }); break;
+    case 'drill': for (let i = 0; i < 9; i++) { noise(d, t + i * 0.055, 0.03, 0.09, 900, 2); tone(d, 'square', 85, 80, t + i * 0.055, 0.03, 0.04, 0.002, 500); } break;
+    case 'event': tone(d, 'triangle', chordTone(2, 0), 0, t, 0.25, 0.12); tone(d, 'triangle', chordTone(2, 2), 0, t + 0.16, 0.25, 0.12); tone(d, 'triangle', chordTone(2, 0), 0, t + 0.32, 0.45, 0.12); noise(d, t, 0.5, 0.025, 5000, 0.7, 'highpass'); break;
+    case 'eventend': tone(d, 'sine', chordTone(2, 2), 0, t, 0.3, 0.09); tone(d, 'sine', chordTone(2, 0), 0, t + 0.14, 0.5, 0.09); break;
+    // the sat-nav pipes up
+    case 'detour': [0, 0.11].forEach(o => tone(d, 'square', 1480, 1480, t + o, 0.07, 0.03, 0.004, 3000)); tone(d, 'sine', 990, 990, t + 0.24, 0.16, 0.05); break;
+    case 'rosette': [4, 6, 8, 9].forEach((k, i) => { const f = scaleTone(k); tone(d, 'triangle', f, f, t + i * 0.08, 0.4, 0.1); }); noise(d, t + 0.28, 0.7, 0.03, 7000, 0.7, 'highpass'); tone(d, 'sine', chordTone(3, 0), 0, t + 0.34, 0.9, 0.07); break;
+    // somebody rings the depot in a hurry
+    case 'bigorder': [0, 0.14, 0.28].forEach(o => { tone(d, 'sine', 1760, 1760, t + o, 0.2, 0.06); tone(d, 'sine', 2640, 2640, t + o, 0.1, 0.025); }); tone(d, 'triangle', chordTone(1, 0), chordTone(1, 2), t + 0.42, 0.4, 0.1); break;
     // ---- growing the company
     case 'hire': chordNow().forEach((n, i) => tone(d, 'triangle', mtof(n + 12), mtof(n + 12) * 1.01, t + i * 0.08, 0.3, 0.12)); tone(d, 'sine', chordTone(3, 0), 0, t + 0.34, 0.5, 0.08); break;
     case 'built': {

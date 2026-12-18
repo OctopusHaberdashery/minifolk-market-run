@@ -27,8 +27,8 @@ const s2w = (sx, sy) => [(sx - CAM.vw / 2) / CAM.z + CAM.x, (sy - CAM.vh / 2) / 
 function viewTarget(kind) {
   const fit = (x0, y0, x1, y1, pad) => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(CAM.vw / (x1 - x0), (CAM.vh - pad) / (y1 - y0)) });
   if (kind === 'warehouse') { const L = RT.L, t = fit(lotX(IX0 - 3.4), lotY(-0.3), lotX(IX0 + L.W + 3.2), lotY(IY0 + L.H + 0.6), 190); t.z = clamp(t.z, 0.2, 1.05); t.y += 18 / t.z; return t; }
-  if (kind === 'city') { const t = fit(73 * T, 51 * T, 159 * T, 117 * T, 120); t.z = Math.min(t.z * 1.25, 0.23); t.x = 108 * T; t.y = 90 * T; return t; }
-  return { x: 116 * T, y: 84 * T, z: CAM.zMin };
+  if (kind === 'city') { const t = fit(50 * T, 40 * T, 190 * T, 128 * T, 120); t.z = clamp(t.z * 1.35, CAM.zMin, 0.2); t.x = 118 * T; t.y = 88 * T; return t; }
+  return { x: 128 * T, y: 96 * T, z: CAM.zMin };
 }
 function flyTo(t, dur) { CAM.fly = { x0: CAM.x, y0: CAM.y, z0: CAM.z, x1: t.x, y1: t.y, z1: clamp(t.z, CAM.zMin, CAM.zMax), t: 0, dur: dur || 1.1 }; }
 function updateCam(dt) {
@@ -61,7 +61,7 @@ function bakeChunk(L, cx, cy) {
   g.setTransform(s, 0, 0, s, -tx0 * T * s, -ty0 * T * s); g.lineJoin = 'round'; g.lineCap = 'round';
   const X0 = tx0 * T, Y0 = ty0 * T, X1 = (tx0 + n) * T, Y1 = (ty0 + n) * T;
   g.fillStyle = GP[0][0]; g.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
-  const river = (x, y) => y < 160 && x > 117 && x < 143;
+  const beach = SEA_Y - 3, wild = t => t === 0 || t === 8 || t === 10 || t === 7;
   const runs = (want, colOf) => {
     for (let y = ty0; y < ty1; y++) for (let x = tx0; x < tx1;) {
       const t = tl[y * MW + x]; if (!want(t, x, y)) { x++; continue; }
@@ -71,12 +71,18 @@ function bakeChunk(L, cx, cy) {
     }
   };
   // wild land first, with soft mottling so it never looks like squares
-  runs(t => NATURAL(t), (t, x, y) => L >= 3 ? GP[t][shadeAt(x, y)] : GP[t][0]);
-  if (L <= 2) for (let y = ty0 - 2; y < ty1 + 2; y++) for (let x = tx0 - 2; x < tx1 + 2; x++) {
+  runs(t => t === 0 || t === 8, (t, x, y) => L >= 3 ? GP[t][shadeAt(x, y)] : GP[t][0]);
+  // rock and sand go down as overlapping blobs, so their edges wander
+  for (const tt of [10, 7]) for (let y = ty0 - 1; y <= ty1; y++) for (let x = tx0 - 1; x <= tx1; x++) {
+    if (tileAt(x, y) !== tt || (tt === 7 && y >= beach)) continue;
+    g.fillStyle = tt === 7 ? (L >= 3 && shadeAt(x, y) === 2 ? '#f3e6b6' : GP[7][0]) : (L >= 3 ? GP[10][shadeAt(x, y)] : GP[10][0]);
+    g.beginPath(); g.ellipse((x + 0.5 + (hash2(x, y, 91) - 0.5) * 0.3) * T, (y + 0.5 + (hash2(x, y, 92) - 0.5) * 0.3) * T, T * 0.98, T * 0.86, 0, 0, TAU); g.fill();
+  }
+  if (L <= 2) for (let y = ty0 - 3; y < ty1 + 3; y++) for (let x = tx0 - 3; x < tx1 + 3; x++) {
     const h = hash2(x, y, 61); if (h > 0.34) continue;
-    const t = tileAt(x, y); if (!NATURAL(t)) continue;
-    const rr = 40 + hash2(x, y, 62) * 70, a = 0.05 + hash2(x, y, 63) * 0.06;
-    g.fillStyle = t === 10 ? (h < 0.17 ? `rgba(255,250,235,${a})` : `rgba(70,60,60,${a})`) : (h < 0.17 ? `rgba(240,255,170,${a + 0.03})` : `rgba(20,80,30,${a})`);
+    const t = tileAt(x, y); if (!wild(t) || (t === 7 && y >= beach)) continue;
+    const rr = 40 + hash2(x, y, 62) * 70, a = 0.035 + hash2(x, y, 63) * 0.04;
+    g.fillStyle = t === 10 ? (h < 0.17 ? `rgba(255,250,235,${a})` : `rgba(70,60,60,${a})`) : t === 7 ? (h < 0.17 ? `rgba(255,252,225,${a + 0.05})` : `rgba(170,120,40,${a})`) : (h < 0.17 ? `rgba(240,255,170,${a + 0.03})` : `rgba(20,80,30,${a})`);
     g.beginPath(); g.ellipse((x + hash2(x, y, 64)) * T, (y + hash2(x, y, 65)) * T, rr, rr * 0.62, 0, 0, TAU); g.fill();
   }
   if (L <= 1) for (let y = ty0; y < ty1; y++) for (let x = tx0; x < tx1; x++) {
@@ -85,9 +91,11 @@ function bakeChunk(L, cx, cy) {
     if (h < 0.3) { const px0 = (x + hash2(x, y, 72)) * T, py0 = (y + hash2(x, y, 73)) * T; g.strokeStyle = 'rgba(40,110,40,.4)'; g.lineWidth = 1.4; g.beginPath(); for (const d of [-3, 0, 3]) { g.moveTo(px0 + d, py0); g.lineTo(px0 + d * 1.5, py0 - 5); } g.stroke(); }
     else if (h > 0.94) { const px0 = (x + hash2(x, y, 72)) * T, py0 = (y + hash2(x, y, 73)) * T; g.fillStyle = ['#fff6d8', '#f8d048', '#f4a8c0'][(h * 1000 | 0) % 3]; for (const [dx, dy] of [[0, 0], [5, 3], [-4, 4]]) { g.beginPath(); g.arc(px0 + dx, py0 + dy, 1.7, 0, TAU); g.fill(); } }
   }
-  // the river, as one smooth ribbon
-  if (tx1 > 110 && tx0 < 150) {
-    const path = () => { g.beginPath(); for (let y = Math.max(0, ty0 - 4); y <= Math.min(160, ty1 + 4); y++) { const x = W.riverX(y) * T - T * 0.5; if (y === Math.max(0, ty0 - 4)) g.moveTo(x, y * T); else g.lineTo(x, y * T); } };
+  // the beach and the sea, then the river as one smooth ribbon running down into it
+  runs((t, x, y) => (t === 3 || t === 7) && y >= beach, t => GP[t][0]);
+  const rb = W.riverBox || (W.riverBox = (() => { let a = 1e9, b = -1e9; for (const p of W.river) { a = Math.min(a, p.x); b = Math.max(b, p.x); } return [a - 220, b + 220]; })());
+  if (X1 > rb[0] && X0 < rb[1]) {
+    const path = () => { g.beginPath(); let on = false; for (const p of W.river) { if (p.y < Y0 - 500 || p.y > Y1 + 500) { on = false; continue; } if (!on) { g.moveTo(p.x, p.y); on = true; } else g.lineTo(p.x, p.y); } };
     g.lineCap = 'butt';
     path(); g.strokeStyle = '#d9cf9f'; g.lineWidth = 4 * T + 22; g.stroke();
     path(); g.strokeStyle = '#4f9fca'; g.lineWidth = 4 * T + 5; g.stroke();
@@ -95,32 +103,29 @@ function bakeChunk(L, cx, cy) {
     path(); g.strokeStyle = 'rgba(255,255,255,.13)'; g.lineWidth = 2.1 * T; g.stroke();
     g.lineCap = 'round';
   }
-  // everything people made, and the sea
-  runs((t, x, y) => !NATURAL(t) && !(t === 3 && river(x, y)), (t, x, y) => t === 9 && L <= 3 ? (shadeAt(x, y) === 1 ? '#98cc6b' : GP[9][0]) : GP[t][0]);
-  if (L <= 2 && ty1 > 155) {                                                        // the shore
+  // farm yards, orchards and the depot's lot
+  runs(t => t === 4 || t === 5 || t === 9 || t === 12, (t, x, y) => t === 9 && L <= 3 ? (shadeAt(x, y) === 1 ? '#98cc6b' : GP[9][0]) : GP[t][0]);
+  if (L <= 2 && ty1 > SEA_Y - 5) {                                                   // the shore
     g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 5; g.beginPath();
-    for (let x = X0 - 20; x <= X1 + 20; x += 20) { const y = 160 * T + Math.sin(x / 70) * 5; if (x === X0 - 20) g.moveTo(x, y); else g.lineTo(x, y); } g.stroke();
+    for (let x = X0 - 20; x <= X1 + 20; x += 20) { const y = SEA_Y * T + Math.sin(x / 70) * 5; if (x === X0 - 20) g.moveTo(x, y); else g.lineTo(x, y); } g.stroke();
     g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 3;
-    for (let y = 161; y < Math.min(MH, ty1); y++) for (let x = tx0; x < tx1; x++) if (hash2(x, y, 81) < 0.16) { const wx = (x + 0.2) * T, wy = (y + 0.5) * T; g.beginPath(); g.moveTo(wx, wy); g.quadraticCurveTo(wx + 9, wy - 5, wx + 18, wy); g.stroke(); }
+    for (let y = SEA_Y + 1; y < Math.min(MH, ty1); y++) for (let x = tx0; x < tx1; x++) if (hash2(x, y, 81) < 0.16) { const wx = (x + 0.2) * T, wy = (y + 0.5) * T; g.beginPath(); g.moveTo(wx, wy); g.quadraticCurveTo(wx + 9, wy - 5, wx + 18, wy); g.stroke(); }
+  }
+  // the towns' blocks: paving under the shops, grass under the houses
+  for (const c of W.cells) {
+    if (c.x0 * T > X1 || c.x1 * T < X0 || c.y0 * T > Y1 || c.y1 * T < Y0) continue;
+    g.beginPath(); c.poly.forEach((p, i) => { if (i) g.lineTo(p[0] * T, p[1] * T); else g.moveTo(p[0] * T, p[1] * T); }); g.closePath();
+    g.fillStyle = c.kind === 'park' ? GP[9][0] : GP[2][0]; g.fill();
+    if (L <= 1 && c.kind !== 'park') { g.save(); g.clip(); g.strokeStyle = 'rgba(61,42,31,.075)'; g.lineWidth = 1; g.beginPath(); for (let x = Math.floor(X0 / 24) * 24; x <= X1; x += 24) { g.moveTo(x + 0.5, Y0); g.lineTo(x + 0.5, Y1); } for (let y = Math.floor(Y0 / 24) * 24; y <= Y1; y += 24) { g.moveTo(X0, y + 0.5); g.lineTo(X1, y + 0.5); } g.stroke(); g.restore(); }
+  }
+  for (const p of W.paths) { g.beginPath(); p.forEach((q, i) => { if (i) g.lineTo(q[0] * T, q[1] * T); else g.moveTo(q[0] * T, q[1] * T); }); g.strokeStyle = 'rgba(61,42,31,.18)'; g.lineWidth = 19; g.stroke(); g.strokeStyle = '#e8dcbf'; g.lineWidth = 15; g.stroke(); }
+  for (const l of W.lakes) {
+    if ((l.x - l.rx - 2) * T > X1 || (l.x + l.rx + 2) * T < X0 || (l.y - l.ry - 2) * T > Y1 || (l.y + l.ry + 2) * T < Y0) continue;
+    g.beginPath(); g.ellipse(l.x * T, l.y * T, l.rx * T, l.ry * T, 0, 0, TAU); g.fillStyle = GP[3][0]; g.fill(); g.strokeStyle = '#d9cf9f'; g.lineWidth = l.pond ? 5 : 11; g.stroke(); g.strokeStyle = '#4f9fca'; g.lineWidth = 2.5; g.stroke();
+    g.beginPath(); g.ellipse((l.x - l.rx * 0.2) * T, (l.y - l.ry * 0.2) * T, l.rx * T * 0.5, l.ry * T * 0.36, 0, 0, TAU); g.fillStyle = 'rgba(255,255,255,.16)'; g.fill();
   }
   for (const f of W.fields) if (f.x0 < tx1 && f.x0 + f.w > tx0 && f.y0 < ty1 && f.y0 + f.h > ty0) paintField(g, f, L);
-  if (L <= 2) paintRoads(g, L, tx0, ty0, tx1, ty1);
-  if (L <= 1) {                                                                      // paving lines and kerbs
-    g.strokeStyle = 'rgba(61,42,31,.09)'; g.lineWidth = 1;
-    for (let y = ty0; y < ty1; y++) for (let x = tx0; x < tx1; x++) { const t = tl[y * MW + x]; if (t === 2) { g.strokeRect(x * T + 0.5, y * T + 0.5, T / 2, T / 2); g.strokeRect(x * T + T / 2 + 0.5, y * T + T / 2 + 0.5, T / 2, T / 2); } }
-    g.fillStyle = 'rgba(255,255,255,.55)';
-    for (let y = ty0; y < ty1; y++) for (let x = tx0; x < tx1; x++) {
-      const t = tl[y * MW + x]; if (t !== 2 && t !== 5) continue;
-      if (tileAt(x, y - 1) === 1) g.fillRect(x * T, y * T, T, 2.5); if (tileAt(x, y + 1) === 1) g.fillRect(x * T, y * T + T - 2.5, T, 2.5);
-      if (tileAt(x - 1, y) === 1) g.fillRect(x * T, y * T, 2.5, T); if (tileAt(x + 1, y) === 1) g.fillRect(x * T + T - 2.5, y * T, 2.5, T);
-    }
-  }
-  // the pond in the park
-  for (let y = ty0 - 2; y < ty1; y++) for (let x = tx0 - 2; x < tx1; x++) if (tileAt(x, y) === 3 && y < 157 && !river(x, y) && tileAt(x - 1, y) !== 3 && tileAt(x, y - 1) !== 3) {
-    g.fillStyle = GP[9][0]; g.fillRect(x * T - 1, y * T - 1, 2 * T + 2, 2 * T + 2);
-    g.beginPath(); g.ellipse((x + 1) * T, (y + 1) * T, T * 1.16, T * 0.9, 0, 0, TAU); g.fillStyle = GP[3][0]; g.fill(); g.strokeStyle = '#d9cf9f'; g.lineWidth = 5; g.stroke();
-    g.beginPath(); g.ellipse((x + 0.8) * T, (y + 0.85) * T, T * 0.5, T * 0.3, 0, 0, TAU); g.fillStyle = 'rgba(255,255,255,.2)'; g.fill();
-  }
+  paintRoads(g, L, X0, Y0, X1, Y1);
   if (L <= 3 && tx0 < LX0 + LW && tx1 > LX0 && ty0 < LY0 + LH && ty1 > LY0) paintLot(g, L);
   // things that stand on the ground, back to front
   const list = [], b0x = Math.floor((X0 - 150) / T / BUCKET), b1x = Math.floor((X1 + 150) / T / BUCKET), b0y = Math.floor((Y0 - 30) / T / BUCKET), b1y = Math.floor((Y1 + 350) / T / BUCKET);
@@ -128,7 +133,7 @@ function bakeChunk(L, cx, cy) {
   list.sort((a, b) => a.y - b.y || a.x - b.x);
   for (const ob of list) {
     const o = ob.o, k = o.k;
-    if (L >= 3 && (k === 'bench' || k === 'lamp' || k === 'rock' || k === 'bush' || k === 'parked' || k === 'sign')) continue;
+    if (L >= 3 && (k === 'bench' || k === 'lamp' || k === 'rock' || k === 'bush' || k === 'parked' || k === 'sign' || k === 'stopsign' || k === 'yieldsign' || k === 'busstop' || k === 'cactus')) continue;
     if (k === 'house' || k === 'block' || k === 'cust') {
       if (L <= 1) { const sp = buildingSprite(o); drawSprite(g, sp, ob.x, ob.y); sp.c.width = sp.c.height = 0; }
       else { g.save(); g.translate(ob.x, ob.y); drawBuilding(g, o); g.restore(); }
@@ -165,22 +170,61 @@ function paintField(g, f, L) {
   g.strokeStyle = 'rgba(61,42,31,.55)'; g.lineWidth = L <= 1 ? 2 : 3; g.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
   if (fine) { g.fillStyle = '#8a5a32'; for (let xx = x; xx <= x + w; xx += T) { g.fillRect(xx - 1.5, y - 1.5, 4, 4); g.fillRect(xx - 1.5, y + h - 2.5, 4, 4); } }
 }
-function paintRoads(g, L, tx0, ty0, tx1, ty1) {
-  for (const s of W.segs) {
-    if (s.v ? (s.x0 < tx0 - 1 || s.x0 > tx1 + 1 || s.y1 < ty0 || s.y0 > ty1) : (s.y0 < ty0 - 1 || s.y0 > ty1 + 1 || s.x1 < tx0 || s.x0 > tx1)) continue;
-    g.strokeStyle = s.hw ? '#f8d048' : 'rgba(255,255,255,.8)'; g.lineWidth = s.hw ? 3 : 2.4; g.setLineDash(s.hw ? [] : [16, 18]);
-    g.beginPath(); g.moveTo(s.x0 * T, s.y0 * T); g.lineTo(s.x1 * T, s.y1 * T); g.stroke();
-    if (s.hw && L <= 1) { g.setLineDash([]); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; const o = T - 5; g.beginPath(); if (s.v) { g.moveTo(s.x0 * T - o, s.y0 * T); g.lineTo(s.x0 * T - o, s.y1 * T); g.moveTo(s.x0 * T + o, s.y0 * T); g.lineTo(s.x0 * T + o, s.y1 * T); } else { g.moveTo(s.x0 * T, s.y0 * T - o); g.lineTo(s.x1 * T, s.y0 * T - o); g.moveTo(s.x0 * T, s.y0 * T + o); g.lineTo(s.x1 * T, s.y0 * T + o); } g.stroke(); }
+// Roads are drawn as fat lines along each stretch: a pavement, a kerb, the road itself, then the paint on it.
+function roadPrep() {
+  if (W.painted) return; W.painted = true;
+  for (const e of W.edges) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; e.wet = [];
+    e.pts.forEach((p, i) => {
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y);
+      if (tileAt((p.x / T) | 0, (p.y / T) | 0) !== GT.WATER || p.y > (SEA_Y - 3) * T) return;
+      const last = e.wet[e.wet.length - 1]; if (last && i <= last[1] + 1) last[1] = Math.min(e.pts.length - 1, i + 1); else e.wet.push([Math.max(0, i - 1), Math.min(e.pts.length - 1, i + 1)]);
+    });
+    e.bb = [x0 - 90, y0 - 90, x1 + 90, y1 + 90];
+  }
+  W.sigs = W.nodes.filter(n => n.ctl === 'signal');
+}
+function paintRoads(g, L, X0, Y0, X1, Y1) {
+  roadPrep();
+  const vis = W.edges.filter(e => e.bb[0] < X1 && e.bb[2] > X0 && e.bb[1] < Y1 && e.bb[3] > Y0);
+  const path = (pts, i0, i1) => { i0 = i0 || 0; if (i1 == null) i1 = pts.length - 1; g.beginPath(); g.moveTo(pts[i0].x, pts[i0].y); for (let i = i0 + 1; i <= i1; i++) g.lineTo(pts[i].x, pts[i].y); };
+  const near = (x, y, m) => x > X0 - m && x < X1 + m && y > Y0 - m && y < Y1 + m, built = e => e.city || e.town;
+  g.setLineDash([]); g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const e of vis) if (built(e)) { path(e.pts); g.strokeStyle = GP[2][0]; g.lineWidth = e.hw * 2 + T * 0.95; g.stroke(); }
+  g.lineCap = 'butt';
+  for (const e of vis) for (const [a, b] of e.wet) { path(e.pts, a, b); g.strokeStyle = INK; g.lineWidth = e.hw * 2 + 25; g.stroke(); g.strokeStyle = '#c2a67c'; g.lineWidth = e.hw * 2 + 21; g.stroke(); }
+  g.lineCap = 'round';
+  if (L <= 3) for (const e of vis) { path(e.pts); g.strokeStyle = built(e) ? '#f7f2e6' : 'rgba(61,42,31,.3)'; g.lineWidth = e.hw * 2 + (built(e) ? 5 : 4); g.stroke(); }
+  for (const n of W.nodes) if (n.turn && near(n.x, n.y, 120)) { g.beginPath(); g.arc(n.x, n.y, T * 1.25 + 2.5, 0, TAU); g.fillStyle = '#f7f2e6'; g.fill(); }
+  for (const e of vis) { path(e.pts); g.strokeStyle = e.cls === 'lane' ? '#8d8892' : e.cls === 'rd' ? '#7f7a80' : GP[1][0]; g.lineWidth = e.hw * 2; g.stroke(); }
+  for (const n of W.nodes) if (n.turn && near(n.x, n.y, 120)) { g.beginPath(); g.arc(n.x, n.y, T * 1.25, 0, TAU); g.fillStyle = '#8d8892'; g.fill(); }
+  for (const r of W.rounds) if (near(r.x, r.y, r.r + 80)) {
+    g.beginPath(); g.arc(r.x, r.y, r.ri, 0, TAU); g.fillStyle = GP[9][0]; g.fill(); g.strokeStyle = '#f7f2e6'; g.lineWidth = 4; g.stroke();
+    if (L <= 1) for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; g.fillStyle = ['#f8d048', '#f4a8c0', '#fff6d8'][i % 3]; g.beginPath(); g.arc(r.x + Math.cos(a) * (r.ri - 12), r.y + Math.sin(a) * (r.ri - 12), 3.2, 0, TAU); g.fill(); }
+  }
+  if (L > 2) return;
+  // the line down the middle
+  for (const e of vis) {
+    if (e.oneway || e.cls === 'lane' || !e.mid || e.mid.length < 2) continue;
+    path(e.mid);
+    if (e.cls === 'hw') { g.setLineDash([]); g.strokeStyle = '#f8d048'; g.lineWidth = 3; } else { g.setLineDash([16, 18]); g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 2.4; }
+    g.stroke();
   }
   g.setLineDash([]);
-  for (const nd of W.nodes) {
-    if (nd.adj.length < 3 || nd.x < (tx0 - 2) * T || nd.x > (tx1 + 2) * T || nd.y < (ty0 - 2) * T || nd.y > (ty1 + 2) * T) continue;
-    g.fillStyle = GP[1][0]; g.fillRect(nd.x - T, nd.y - T, 2 * T, 2 * T);
-    if (L > 1) continue;
-    g.fillStyle = 'rgba(255,255,255,.82)';
-    for (const e of nd.adj) {
-      const o = W.nodes[e.to], [dx, dy] = axisDir(o.x - nd.x, o.y - nd.y);
-      for (let i = 0; i < 6; i++) { const p = -T + 7 + i * 15.2; if (dx) g.fillRect(nd.x + dx * (T + 3) + (dx < 0 ? -11 : 0), nd.y + p, 11, 8); else g.fillRect(nd.x + p, nd.y + dy * (T + 3) + (dy < 0 ? -11 : 0), 8, 11); }
+  if (L > 1) return;
+  for (const e of vis) if (e.cls === 'hw' && e.mid) for (const sd of [-1, 1]) {
+    g.beginPath(); e.mid.forEach((p, i) => { const d = Math.hypot(p.tx, p.ty) || 1, x = p.x - p.ty / d * sd * (e.hw - 5), y = p.y + p.tx / d * sd * (e.hw - 5); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+    g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; g.stroke();
+  }
+  // stop lines, give-way lines and crossings
+  for (const n of W.nodes) {
+    if (n.ctl === 'none' || !near(n.x, n.y, 200)) continue;
+    for (const li of n.inl) {
+      const l = W.lanes[li], e = W.edges[l.e], E = l.pts[l.pts.length - 1], fx = Math.cos(l.a1), fy = Math.sin(l.a1), rx = -fy, ry = fx, hw = e.hw;
+      const cx = E.x - rx * (e.oneway ? 0 : hw * 0.5), cy = E.y - ry * (e.oneway ? 0 : hw * 0.5), k0 = e.oneway ? -hw + 4 : 3;
+      const stop = n.ctl === 'signal' || n.ctl === 'allway' || (n.ctl === 'stop' && !l.prio), give = n.ctl === 'yield' && !l.prio;
+      if (stop || give) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 4; g.lineCap = 'butt'; g.setLineDash(give ? [7, 5] : []); g.beginPath(); g.moveTo(cx + rx * k0, cy + ry * k0); g.lineTo(cx + rx * (hw - 3), cy + ry * (hw - 3)); g.stroke(); g.setLineDash([]); g.lineCap = 'round'; }
+      if ((n.ctl === 'signal' || n.ctl === 'allway') && built(e)) { g.save(); g.translate(cx, cy); g.rotate(l.a1); g.fillStyle = 'rgba(255,255,255,.86)'; for (let k = -hw + 5; k <= hw - 11; k += 12.5) g.fillRect(T * 0.08, k, T * 0.2, 7); g.restore(); }
     }
   }
 }
@@ -269,35 +313,113 @@ function drawVeh(ctx, v, k) {
   ctx.drawImage(sp.c, -sp.ax, -sp.ay, sp.w, sp.h);
   ctx.restore();
 }
+// Vehicles are always drawn at their true size. From far away a small ring marks where your own ones are.
 function drawVehicles(ctx) {
-  const z = CAM.z, ka = clamp(0.2 / z, 1, 2.6), km = clamp(0.3 / z, 1, 3.6), night = R.night;
+  const z = CAM.z, night = R.night;
   if (night > 0.05 && z > 0.12) {                                                    // headlights on the road
     ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = night * 0.5;
     const gl = glowSprite();
     for (const list of [CARS, VEHS]) for (const v of list) if (v.route && v.kind !== 'bike' && inView(v.x, v.y, 120)) { const d = v.len * 0.5 + 34; ctx.drawImage(gl, v.x + Math.cos(v.a) * d - 46, v.y + Math.sin(v.a) * d - 46, 92, 92); }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   }
-  for (const v of CARS) if (inView(v.x, v.y, 80 * ka)) drawVeh(ctx, v, ka);
+  if (z > 0.07) for (const v of CARS) if (inView(v.x, v.y, 80)) drawVeh(ctx, v, 1);
   for (const v of VEHS) {
-    if (!inView(v.x, v.y, 100 * km)) continue;
-    if (z < 0.2 && (v.route || v.w && v.w.out)) { ctx.fillStyle = v.own === 'farm' ? 'rgba(255,255,255,.5)' : 'rgba(248,200,56,.6)'; ctx.beginPath(); ctx.arc(v.x, v.y, 11 / z, 0, TAU); ctx.fill(); }
-    drawVeh(ctx, v, km);
+    if (!inView(v.x, v.y, 100)) continue;
+    drawVeh(ctx, v, 1);
+    if (z < 0.24 && (v.route || v.w && v.w.out)) {
+      const r = 9 / z; ctx.lineWidth = 4.4 / z; ctx.strokeStyle = 'rgba(61,42,31,.6)'; ctx.beginPath(); ctx.arc(v.x, v.y, r, 0, TAU); ctx.stroke();
+      ctx.lineWidth = 2.6 / z; ctx.strokeStyle = v.own === 'farm' ? '#fbf3df' : '#f8c838'; ctx.beginPath(); ctx.arc(v.x, v.y, r, 0, TAU); ctx.stroke();
+    }
   }
 }
 function drawPeds(ctx) {
-  const z = CAM.z; if (z < 0.16) return;
-  for (const p of PEDS) { if (!inView(p.x, p.y, 40)) continue; p.moving = true; if (z > 0.42) drawFigure(ctx, p, 1); else drawFigureDot(ctx, p, clamp(0.34 / z, 1, 1.7)); }
+  const z = CAM.z; if (z < 0.2) return;
+  for (const p of PEDS) { if (!inView(p.x, p.y, 40)) continue; if (z > 0.42) drawFigure(ctx, p, 1); else drawFigureDot(ctx, p, 1); }
 }
+// a set of lights for every road into a junction, standing at its stop line
 function drawSignals(ctx) {
-  const V = R.view;
-  for (const nd of W.nodes) {
-    if (!nd.sig || nd.x < V.x0 - 100 || nd.x > V.x1 + 100 || nd.y < V.y0 - 100 || nd.y > V.y1 + 100) continue;
-    for (const e of nd.adj) {
-      const o = W.nodes[e.to], [dx, dy] = axisDir(o.x - nd.x, o.y - nd.y), horiz = dx !== 0, ph = (S.t + nd.ph) % 14;
-      const green = lightGreen(nd, horiz), amber = horiz ? ph >= 12 && ph < 13 : ph >= 5 && ph < 6;
-      const x = nd.x + dx * STOPD + dy * (T + 8), y = nd.y + dy * STOPD - dx * (T + 8);
-      ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(x, y, 6.4, 0, TAU); ctx.fill();
-      ctx.fillStyle = amber ? '#f8c838' : green ? '#6adc5a' : '#f0483a'; ctx.beginPath(); ctx.arc(x, y, 4.4, 0, TAU); ctx.fill();
+  roadPrep();
+  const z = CAM.z, far = z < 0.36;
+  for (const n of W.sigs) {
+    if (!inView(n.x, n.y, 200)) continue;
+    const dead = n.fail, blink = (R.t * 1.7) % 1 < 0.5;
+    for (const li of n.inl) {
+      const l = W.lanes[li], E = l.pts[l.pts.length - 1], hw = W.edges[l.e].hw, x = E.x - Math.sin(l.a1) * (hw * 0.5 + 12), y = E.y + Math.cos(l.a1) * (hw * 0.5 + 12);
+      const st = dead ? (blink ? 0 : -1) : sigState(n, l.grp, S.t), col = st === 1 ? '#6adc5a' : st === 2 ? '#f8c838' : st === 0 ? '#f0483a' : '#5a2a26';
+      if (far) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(x, y, 7.5, 0, TAU); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, 5.4, 0, TAU); ctx.fill(); continue; }
+      ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 12); ctx.stroke();
+      ctx.fillStyle = INK; rrect(ctx, x - 5.6, y - 36, 11.2, 26, 3.4); ctx.fill();
+      for (let k = 0; k < 3; k++) { const on = (k === 0 && st === 0) || (k === 1 && st === 2) || (k === 2 && st === 1); ctx.fillStyle = on ? col : '#4a4038'; ctx.beginPath(); ctx.arc(x, y - 31 + k * 8, 3.1, 0, TAU); ctx.fill(); if (on) { ctx.globalAlpha = 0.3; ctx.beginPath(); ctx.arc(x, y - 31 + k * 8, 6.4, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; } }
+    }
+  }
+}
+// ---------------------------------------------------------------- what is going on in town
+function evFig(ev, i, role) { const a = ev.act || (ev.act = []); return a[i] || (a[i] = { id: 7000 + i, head: PRODUCTS[(ev.seed + i * 7) % NP].id, col: CAR_COLS[(ev.seed + i * 3) % CAR_COLS.length], role: role || null, bob: i * 0.83, x: 0, y: 0, face: 0, moving: true, pop: 0, gear: 0 }); }
+function drawBarrier(ctx, p, hw) {
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(p.ty, p.tx));
+  ctx.fillStyle = INK; ctx.fillRect(-4.5, -hw + 3, 9, hw * 2 - 6); ctx.fillStyle = '#fbf3df'; ctx.fillRect(-3, -hw + 4.5, 6, hw * 2 - 9);
+  ctx.fillStyle = '#d8463a'; for (let k = -hw + 4.5; k < hw - 6; k += 13) ctx.fillRect(-3, k, 6, 6.5);
+  for (const sd of [-1, 1]) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(11, sd * (hw - 11), 5.6, 0, TAU); ctx.fill(); ctx.fillStyle = '#f5822a'; ctx.beginPath(); ctx.arc(11, sd * (hw - 11), 4.3, 0, TAU); ctx.fill(); ctx.fillStyle = '#fbf3df'; ctx.beginPath(); ctx.arc(11, sd * (hw - 11), 1.9, 0, TAU); ctx.fill(); }
+  ctx.restore();
+}
+function drawEvents(ctx, dt) {
+  const z = CAM.z;
+  for (const ev of RT.events) {
+    const k = ev.k; if (!EVK[k].road) continue;
+    // closed stretches: a red and white line from far away, barriers from close
+    if (k !== 'breakdown' && k !== 'lights') for (const id of ev.edges) {
+      const e = W.edges[id]; if (!e.mid || !e.bb || !inView((e.bb[0] + e.bb[2]) / 2, (e.bb[1] + e.bb[3]) / 2, (e.bb[2] - e.bb[0]) / 2 + 200)) continue;
+      if (z < 0.5) { ctx.lineCap = 'butt'; ctx.beginPath(); e.pts.forEach((p, i) => { if (i) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); }); ctx.strokeStyle = '#fbf3df'; ctx.lineWidth = Math.max(e.hw * 0.7, 5 / z); ctx.setLineDash([]); ctx.stroke(); ctx.strokeStyle = '#d8463a'; ctx.setLineDash([12 / Math.max(z, 0.15), 12 / Math.max(z, 0.15)]); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'round'; }
+      if (z > 0.2 && k !== 'parade') { drawBarrier(ctx, e.mid[0], e.hw); drawBarrier(ctx, e.mid[e.mid.length - 1], e.hw); }
+    }
+    if (k === 'parade' && z > 0.2) { const pp = ev.path.pts, n = pp.length, hw = ev.path.edges[0].hw; drawBarrier(ctx, { x: pp[1].x, y: pp[1].y, tx: pp[1].x - pp[0].x, ty: pp[1].y - pp[0].y }, hw); drawBarrier(ctx, { x: pp[n - 2].x, y: pp[n - 2].y, tx: pp[n - 1].x - pp[n - 2].x, ty: pp[n - 1].y - pp[n - 2].y }, hw); }
+    if (!inView(ev.x, ev.y, 1700) || z < 0.16) continue;
+    const big = z > 0.42, fig = f => { if (big) drawFigure(ctx, f, 1); else drawFigureDot(ctx, f, 1); };
+    if (k === 'parade') {
+      const P = ev.path, s0 = paradeHead(ev);
+      const at = off => { const s = s0 - off; return s >= 0 && s <= P.len ? pathAt(P, s) : null; };
+      const walker = (i, off, side, role) => { const p = at(off); if (!p) return null; const f = evFig(ev, i, role); f.x = p.x - Math.sin(p.a) * side; f.y = p.y + Math.cos(p.a) * side; f.face = p.a; f.bob += dt; return f; };
+      const list = [];
+      const b1 = walker(0, 0, -17), b2 = walker(1, 0, 17);
+      for (let r = 0; r < 4; r++) for (const sd of [-11, 11]) { const f = walker(2 + r * 2 + (sd > 0 ? 1 : 0), 44 + r * 24, sd, 'drive'); if (f) { f.drum = r % 2 === 0; list.push(f); } }
+      for (let r = 0; r < 3; r++) for (const sd of [-14, 0, 14]) { const f = walker(12 + r * 3 + (sd + 14) / 14, 232 + r * 22, sd + Math.sin(R.t * 3 + r) * 4); if (f) list.push(f); }
+      for (let r = 0; r < 3; r++) for (const sd of [-10, 10]) { const f = walker(24 + r * 2 + (sd > 0 ? 1 : 0), 372 + r * 22, sd); if (f) { f.balloon = true; list.push(f); } }
+      const floats = [[166, PRODUCTS[ev.seed % NP].id, '#d8463a'], [318, PRODUCTS[(ev.seed + 5) % NP].id, '#4f7fb8']];
+      for (const [off, icon, col] of floats) {
+        const p = at(off); if (!p) continue;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.fillStyle = 'rgba(30,20,10,.25)'; rrect(ctx, -36, -16, 76, 38, 6); ctx.fill(); ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 1.6; rrect(ctx, -38, -19, 76, 38, 6); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fbf3df'; for (let q = -32; q < 34; q += 13) { ctx.beginPath(); ctx.moveTo(q, -19); ctx.lineTo(q + 6.5, -12); ctx.lineTo(q + 13, -19); ctx.fill(); ctx.beginPath(); ctx.moveTo(q, 19); ctx.lineTo(q + 6.5, 12); ctx.lineTo(q + 13, 19); ctx.fill(); } ctx.restore();
+        const sp = iconSprite(icon), d = 64 + Math.sin(R.t * 2.4 + off) * 3; ctx.drawImage(sp.c, p.x - d / 2, p.y - d * 0.78, d, d);
+        if (Math.random() < dt * 1.6) fxBurst(p.x, p.y - 30, ['#f8d048', '#d8463a', '#6adc5a', '#4f9ad8'][(Math.random() * 4) | 0], 5, 55);
+      }
+      if (b1 && b2) { fig(b1); fig(b2); ctx.strokeStyle = INK; ctx.lineWidth = 12; ctx.beginPath(); ctx.moveTo(b1.x, b1.y - 30); ctx.lineTo(b2.x, b2.y - 30); ctx.stroke(); ctx.strokeStyle = '#f8d048'; ctx.lineWidth = 9; ctx.stroke(); ctx.strokeStyle = '#d8463a'; ctx.lineWidth = 2.4; ctx.setLineDash([5, 5]); ctx.stroke(); ctx.setLineDash([]); }
+      list.sort((a, b) => a.y - b.y);
+      for (const f of list) {
+        fig(f);
+        if (f.drum && big) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(f.x + Math.cos(f.face) * 8, f.y - 14, 6, 0, TAU); ctx.fill(); ctx.fillStyle = '#fbf3df'; ctx.beginPath(); ctx.arc(f.x + Math.cos(f.face) * 8, f.y - 14, 4.4, 0, TAU); ctx.fill(); }
+        if (f.balloon) { const bx = f.x + Math.sin(R.t * 2 + f.id) * 3, by = f.y - 52; ctx.strokeStyle = 'rgba(61,42,31,.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(f.x, f.y - 22); ctx.lineTo(bx, by + 8); ctx.stroke(); ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(bx, by, 7.6, 9.2, 0, 0, TAU); ctx.fill(); ctx.fillStyle = ['#d8463a', '#f8c838', '#4f9ad8', '#6adc5a'][f.id % 4]; ctx.beginPath(); ctx.ellipse(bx, by, 6.3, 7.9, 0, 0, TAU); ctx.fill(); }
+      }
+    } else if (k === 'protest') {
+      const e = W.edges[ev.edges[0]], r = mulberry(ev.seed), list = [];
+      for (let i = 0; i < 15; i++) { const f = evFig(ev, i), al = (r() - 0.5) * 150, ac = (r() - 0.5) * (e.hw * 2 - 16), sw = Math.sin(R.t * 1.3 + i) * 3; f.x = ev.x + Math.cos(ev.a) * (al + sw) - Math.sin(ev.a) * ac; f.y = ev.y + Math.sin(ev.a) * (al + sw) + Math.cos(ev.a) * ac; f.face = ev.a + (i % 2 ? 0 : Math.PI); f.moving = false; f.sign = i % 3 === 0; list.push(f); }
+      list.sort((a, b) => a.y - b.y);
+      for (const f of list) {
+        fig(f);
+        if (f.sign) { const by = f.y - 44 - Math.abs(Math.sin(R.t * 4 + f.id)) * 5; ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(f.x + 5, f.y - 20); ctx.lineTo(f.x + 5, by + 6); ctx.stroke(); ctx.fillStyle = '#fbf3df'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.rect(f.x - 6, by - 7, 22, 14); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#d8463a'; ctx.fillRect(f.x - 3, by - 3.6, 16, 2.2); ctx.fillStyle = INK; ctx.fillRect(f.x - 3, by + 1, 11, 1.8); }
+      }
+    } else if (k === 'works') {
+      ctx.save(); ctx.translate(ev.x, ev.y); ctx.rotate(ev.a);
+      ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(0, 0, 31, 17, 0, 0, TAU); ctx.fill(); ctx.fillStyle = '#4a3a2a'; ctx.beginPath(); ctx.ellipse(0, 0, 29, 15, 0, 0, TAU); ctx.fill(); ctx.fillStyle = '#2f241a'; ctx.beginPath(); ctx.ellipse(2, 2, 22, 9.5, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#a9794a'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.ellipse(-48, -4, 15, 11, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f2b83a'; rrect(ctx, 38, -15, 38, 30, 5); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#9ad0e8'; rrect(ctx, 44, -10, 12, 20, 2); ctx.fill(); ctx.stroke();
+      const dig = Math.sin(R.t * 1.6) * 0.25; ctx.rotate(dig); ctx.strokeStyle = INK; ctx.lineWidth = 8.5; ctx.beginPath(); ctx.moveTo(40, 0); ctx.lineTo(12, 0); ctx.stroke(); ctx.strokeStyle = '#f2b83a'; ctx.lineWidth = 5.6; ctx.stroke(); ctx.fillStyle = '#5a5a66'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4; rrect(ctx, 2, -7, 12, 14, 3); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      for (let i = 0; i < 6; i++) { const al = (i - 2.5) * 30, sd = i % 2 ? -1 : 1, e = W.edges[ev.edges[0]], cx = ev.x + Math.cos(ev.a) * al - Math.sin(ev.a) * sd * (e.hw - 8), cy = ev.y + Math.sin(ev.a) * al + Math.cos(ev.a) * sd * (e.hw - 8); ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(cx, cy, 5.4, 0, TAU); ctx.fill(); ctx.fillStyle = '#f5822a'; ctx.beginPath(); ctx.arc(cx, cy, 4.1, 0, TAU); ctx.fill(); ctx.fillStyle = '#fbf3df'; ctx.beginPath(); ctx.arc(cx, cy, 1.8, 0, TAU); ctx.fill(); }
+      const f = evFig(ev, 0, 'recv'); f.x = ev.x - Math.cos(ev.a) * 30 + Math.sin(ev.a) * 26; f.y = ev.y - Math.sin(ev.a) * 30 - Math.cos(ev.a) * 26; f.face = ev.a - 0.9; f.moving = false; f.pose = 'reach'; f.act = R.t; fig(f);
+    } else if (k === 'breakdown') {
+      const l = W.edges[ev.edges[0]].lanes[0], mi = (l.pts.length / 2) | 0, p = l.pts[mi], q = l.pts[Math.min(l.pts.length - 1, mi + 1)], q0 = l.pts[Math.max(0, mi - 1)], ang = Math.atan2(q.y - q0.y, q.x - q0.x), sp = vehSprite('lorryA', '#8a8f98', false, false);
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.drawImage(sp.c, -sp.ax, -sp.ay, sp.w, sp.h);
+      ctx.fillStyle = '#d8463a'; ctx.strokeStyle = INK; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(-72, 0); ctx.lineTo(-62, -7); ctx.lineTo(-62, 7); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+      for (let i = 0; i < 3; i++) { const u = (R.t * 0.5 + i / 3) % 1; ctx.globalAlpha = (1 - u) * 0.6; ctx.fillStyle = '#fbf3df'; ctx.beginPath(); ctx.arc(p.x + Math.cos(ang) * 30 + Math.sin(R.t + i) * 4, p.y + Math.sin(ang) * 30 - 8 - u * 34, 5 + u * 9, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1;
     }
   }
 }
@@ -439,7 +561,7 @@ function drawWarehouse(ctx) {
   }
 }
 function drawRack(ctx, r) {
-  const rc = rackRect(r.slot), cap = RACK_CAP[r.lv], fill = r.stock <= 0 ? 0 : Math.max(1, Math.round(r.stock / cap * 12)), fr = rackSprite('', 0, r.lv), k = 1 + (r.bump || 0) * 0.07;
+  const rc = rackRect(r.slot), cap = rackCap(r), fill = r.stock <= 0 ? 0 : Math.max(1, Math.round(r.stock / cap * 12)), fr = rackSprite('', 0, r.lv), k = 1 + (r.bump || 0) * 0.07;
   const x = rc.x, y = rc.y + T;
   ctx.save(); ctx.translate(x + T, y); if (k !== 1) ctx.scale(k, 2 - k); ctx.translate(-T, 0);
   ctx.drawImage(fr.c, -fr.ax, -fr.ay, fr.w, fr.h);
@@ -538,7 +660,10 @@ function drawMarkers(ctx) {
     const cs = S.cust[id], top = c.y - (z > 0.3 ? c.h + 22 : 30);
     if (cs && cs.signed) {
       const o = cs.open && S.orders.find(q => q.id === cs.open);
-      if (o) {
+      if (o && o.big) {
+        const left = (o.due - S.t) / (o.due - o.t0), late = left <= 0;
+        bubble(ctx, c.x, top, 'gift', { ring: late ? 1 : left, ringCol: late ? '#d8463a' : '#f5a020', bob: true, bg: late ? '#ffd8d0' : '#ffe9a0', badge: o.lines.some(l => l.ld > 0) ? '✓' : late ? '!' : '★', badgeCol: late ? '#d8463a' : '#f5a020', k: 1.25 });
+      } else if (o) {
         const left = (o.due - S.t) / (o.due - o.t0), late = left <= 0, onway = o.lines.some(l => l.ld > 0);
         bubble(ctx, c.x, top, o.lines[0].p, { ring: late ? 1 : left, ringCol: late ? '#d8463a' : left < 0.3 ? '#e8843a' : '#5aa335', bob: true, bg: late ? '#ffd8d0' : '#fbf3df', badge: onway ? '✓' : late ? '!' : null, badgeCol: onway ? '#5aa335' : '#d8463a', k: o.bump ? 1 + o.bump * 0.1 : 1 });
       } else if (z > 0.2) { const s = iconSprite('heart'), d = clamp(15 / z, 14, 60); ctx.globalAlpha = 0.9; ctx.drawImage(s.c, c.x - d / 2, top - d, d, d); ctx.globalAlpha = 1; }
@@ -560,6 +685,8 @@ function drawMarkers(ctx) {
     const r = 7 / Math.max(0.3, z); ctx.lineWidth = 4 / Math.max(0.3, z); ctx.strokeStyle = 'rgba(61,42,31,.55)'; ctx.beginPath(); ctx.arc(w.veh.x, w.veh.y - 34 / Math.max(0.5, z), r, 0, TAU); ctx.stroke(); ctx.strokeStyle = '#f8d048'; ctx.beginPath(); ctx.arc(w.veh.x, w.veh.y - 34 / Math.max(0.5, z), r, -Math.PI / 2, -Math.PI / 2 + u * TAU); ctx.stroke();
   }
   if (z < 0.2) { const L = RT.L; bubble(ctx, lotX(IX0 + L.W / 2), lotY(IY0 + L.H / 2), 'warehouse', { k: 1.15, bg: '#ffe9a0' }); }
+  // whatever is going on in town
+  for (const ev of RT.events) { if (!ev.x || ev.k === 'heat' || ev.k === 'cold' || !inView(ev.x, ev.y, 400)) continue; bubble(ctx, ev.x, ev.y - (z > 0.4 ? 70 : 20), EVK[ev.k].icon, { k: 1.1, bg: '#ffe9a0', bob: true, ring: (ev.t1 - S.t) / (ev.t1 - ev.t0), ringCol: EVK[ev.k].road ? '#d8463a' : '#5aa335' }); }
 }
 function drawLabels(ctx) {
   const z = CAM.z, dpr = CAM.dpr; if (z > 0.3) return;
@@ -596,8 +723,9 @@ function render(dt) {
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   const lotVis = R.view.x1 > lotX(-2) && R.view.x0 < lotX(LW + 2) && R.view.y1 > lotY(-3) && R.view.y0 < lotY(LH + 2);
   if (lotVis) drawYard(ctx);
-  if (z > 0.28) drawSignals(ctx);
+  if (z > 0.14) drawSignals(ctx);
   drawVehicles(ctx);
+  drawEvents(ctx, dt);
   drawPeds(ctx);
   if (lotVis) drawWarehouse(ctx);
   if (night > 0.01 || dusk > 0.01) {
@@ -612,6 +740,7 @@ function render(dt) {
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     }
   }
+  { const hot = eventOn('heat'), chill = eventOn('cold'); if (hot || chill) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = hot ? 'rgba(255,186,70,.075)' : 'rgba(120,170,255,.085)'; ctx.fillRect(0, 0, R.cv.width, R.cv.height); } }
   ctx.setTransform(z * dpr, 0, 0, z * dpr, (CAM.vw / 2 - CAM.x * z) * dpr, (CAM.vh / 2 - CAM.y * z) * dpr);
   drawMarkers(ctx);
   drawFx(ctx, dt);
@@ -629,7 +758,8 @@ function pickAt(wx, wy) {
     for (const w of S.workers.concat(RT.sups)) { if (w.out) continue; const d = Math.hypot(wx - w.x - w.ox, wy - (w.y + w.oy - 15)); if (d < bd) { bd = d; best = w; } }
     if (best) return { type: 'worker', w: best };
   }
-  for (const v of VEHS) { const k = clamp(0.3 / z, 1, 3.6); if (Math.hypot(wx - v.x, wy - v.y) < (v.len / 2 + 10) * k) { if (v.own === 'farm') { const t = RT.trucks.find(q => q.veh === v); return { type: 'farm', p: t ? t.p : 'apple' }; } if (v.w && (v.w.out || !open)) return { type: 'veh', w: v.w }; if (v.w) return { type: 'veh', w: v.w }; } }
+  for (const ev of RT.events) { if (!ev.x || ev.k === 'heat' || ev.k === 'cold') continue; const r = clamp(22 * Math.sqrt(z), 11, 20) * 1.1 / z, top = ev.y - (z > 0.4 ? 70 : 20); if (Math.hypot(wx - ev.x, wy - (top - r * 1.35)) < r * 1.3) return { type: 'event', ev }; }
+  for (const v of VEHS) { if (Math.hypot(wx - v.x, wy - v.y) < Math.max(v.len / 2 + 10, 20 / z)) { if (v.own === 'farm') { const t = RT.trucks.find(q => q.veh === v); return { type: 'farm', p: t ? t.p : 'apple' }; } if (v.w && (v.w.out || !open)) return { type: 'veh', w: v.w }; if (v.w) return { type: 'veh', w: v.w }; } }
   const [lx, ly] = [(wx / T) - LX0, (wy / T) - LY0];
   if (lx >= IX0 - 0.6 && lx < IX0 + L.W + 0.4 && ly >= 0 && ly < IY0 + L.H + 0.3) {
     if (!open) return { type: 'warehouse' };
