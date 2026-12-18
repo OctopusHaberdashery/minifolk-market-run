@@ -1,7 +1,7 @@
 // Minifolk Market Run — the numbers: produce, customers, vehicles, costs and levels.
 'use strict';
 
-const VERSION = '0.3';
+const VERSION = '0.4';
 const T = 48;                      // world units per tile
 const DAY_LEN = 540;               // seconds in a game day
 const SAVE_KEY = s => 'minifolk_market_run_save_' + s;
@@ -310,7 +310,7 @@ const LEVEL_MAX = LEVELS.length;
 const NAMES = ['Pip', 'Dot', 'Bram', 'Wren', 'Juno', 'Moss', 'Tilly', 'Bix', 'Odie', 'Fern', 'Lark', 'Nib', 'Posy', 'Rue', 'Sol', 'Tam', 'Vee', 'Wick', 'Yarrow', 'Zuzu', 'Ash', 'Birdie', 'Clem', 'Dill', 'Elm', 'Fig', 'Gus', 'Hob', 'Ivy', 'Jem', 'Kit', 'Lulu', 'Mab', 'Ned', 'Oats', 'Pax', 'Quill', 'Rolo', 'Sage', 'Tuck', 'Uma', 'Vim', 'Wilf', 'Xan', 'Yew', 'Zed', 'Bo', 'Cob', 'Dab', 'Eck', 'Flo', 'Gil', 'Hetty', 'Ike', 'Jot', 'Koko', 'Lev', 'Mim', 'Nell', 'Otto'];
 
 // ---------------------------------------------------------------- the lot the warehouse stands on (tiles)
-const LX0 = 77, LY0 = 95, LW = 38, LH = 18;       // the lot
+const LX0 = 77, LY0 = 95, LW = 38, LH = 23;       // the lot (the five rows south of the driveway are the office's, since 0.4)
 const GATE_N = s => IX0 + STAGES[s].w + 4.2;       // the delivery gate onto the street behind the depot, in lot tiles
 const IX0 = 7, IY0 = 2;                           // where the inside starts, in lot tiles
 
@@ -349,4 +349,36 @@ const MODS = {
 };
 const KNOW_AT = 8;                            // drops before a driver knows a customer's door
 const NIGHT_HOURS = 8, NIGHT_SHARE = 0.03;
+// ---------------------------------------------------------------- added in 0.4: the office
+// Order clerks key in what customers phone through, until the EDI link takes over. Sales reps drive out to win new
+// customers and look in on the ones you have. Buyers go round the farms, opening talks and haggling over terms.
+Object.assign(ROLES, {
+  desk: { name: 'Order Clerk', plural: 'Order Clerks', col: '#8a6ab8', base: 45, grow: 2.6, max: 8, lead: 'Office Manager', does: 'Takes orders over the phone and keys them in, so the floor can start picking.' },
+  sell: { name: 'Sales Rep', plural: 'Sales Reps', col: '#2f9a9a', base: 60, grow: 2.9, max: 6, lead: 'Sales Manager', does: 'Drives out to win new customers, and looks in on the ones you have.' },
+  buy: { name: 'Buyer', plural: 'Buyers', col: '#b8793a', base: 80, grow: 3.1, max: 5, lead: 'Head Buyer', does: 'Goes round the farms, opening talks with new ones and haggling with the rest.' },
+});
+const LEAD_ROLES = ['recv', 'pick', 'drive', 'desk', 'sell', 'buy'];
+const OFFICE_ROLES = ['desk', 'sell', 'buy'];
+const officeRole = r => r === 'desk' || r === 'sell' || r === 'buy';
+const fieldRole = r => r === 'sell' || r === 'buy';
+Object.assign(UPG, {
+  desk_hand: { group: 'desk', name: 'Typing course', max: 4, cost: k => nice(300 * Math.pow(6, k)), lvl: k => 2 + k * 4, desc: () => 'Clerks key in each order 18% quicker a step.' },
+  edi: { group: 'desk', name: 'EDI link', tiers: ['Telephone and fax', 'Supermarkets linked', 'Most customers linked', 'Every customer linked'], cost: k => nice(WL(18 + k * 4) * 4), lvl: k => 18 + k * 4,
+    vals: [0, 0.4, 0.75, 1], desc: v => (v >= 1 ? 'Every order arrives ready keyed, straight from the customer\'s computer. The clerks hang up their headsets and look after customers instead: each one adds 1 point to tips.' : v > 0 ? Math.round(v * 100) + '% of telephoned orders arrive ready keyed, straight from the customer\'s computer, with nothing to type.' : 'Every order is telephoned in and keyed by hand.') },
+  sell_pitch: { group: 'sell', name: 'Sample hampers', max: 4, cost: k => nice(350 * Math.pow(6, k)), lvl: k => 3 + k * 4, desc: () => 'A pitch or a visit takes 20% less time a step.' },
+  sell_up: { group: 'sell', name: 'Account reviews', max: 4, cost: k => nice(900 * Math.pow(7, k)), lvl: k => 5 + k * 5, desc: () => 'The order a customer places after a rep has looked in is another 10% bigger a step (it starts 30% bigger).' },
+  buy_talk: { group: 'buy', name: 'Negotiation course', max: 4, cost: k => nice(400 * Math.pow(6, k)), lvl: k => 3 + k * 4, desc: () => 'Talks at the farm gate take 20% less time a step.' },
+  buy_deal: { group: 'buy', name: 'Long-term contracts', max: 3, cost: k => nice(5000 * Math.pow(12, k)), lvl: k => 8 + k * 6, desc: () => 'Every step of better terms is worth 1 point more on each case (they start at 4%).' },
+});
+for (const k of ['desk_hand', 'edi', 'sell_pitch', 'sell_up', 'buy_talk', 'buy_deal']) { UPG[k].id = k; if (UPG[k].tiers) UPG[k].max = UPG[k].tiers.length - 1; }
+const EDI_SHARE = [0, 0.4, 0.75, 1];      // how many orders arrive already keyed, at each step of the EDI link
+const KEY_TIME = [6, 1.4];                // seconds to key in an order: this, plus this for each line on it
+const KEY_GRACE = 12;                     // a telephoned order is allowed this much longer, which is about what a free clerk takes over it
+const WALKIN = 1;                         // customers and farms up to this level come by word of mouth; after that somebody has to go and see them
+const UPSELL = 0.3;                       // how much bigger the next order is after a rep has looked in
+const VISIT_GAP = 300;                    // seconds before a rep looks in on the same customer again
+const DEAL_NAME = ['List price', 'A friendly rate', 'Fair terms', 'Good terms', 'Great terms', 'Best of friends'];
+const DEAL_VISITS = [2, 4, 6, 9, 12];     // visits by a buyer to reach each step of better terms
+const DEAL_PAY = 0.04;                    // what each step is worth on every case of that produce
+const CAR_SPEED = 176;
 ;(window.__stage = window.__stage || []).push('data.js loaded');

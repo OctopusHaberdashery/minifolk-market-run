@@ -257,6 +257,14 @@ AUDIO.sfx = function (name, arg, vol, pan) {
     case 'trainhorn': [[0, 0.75], [0.95, 0.4]].forEach(([o, len]) => { tone(d, 'sawtooth', 311, 309, t + o, len, 0.06, 0.05, 1300); tone(d, 'sawtooth', 370, 368, t + o, len, 0.05, 0.05, 1300); tone(d, 'sawtooth', 466, 463, t + o, len, 0.03, 0.05, 1500); }); [1.6, 1.95, 2.25, 2.5].forEach(o => noise(d, t + o, 0.16, 0.05, 700, 0.8, 'bandpass')); break;
     case 'shiphorn': tone(d, 'sawtooth', 110, 108, t, 1.7, 0.1, 0.18, 520); tone(d, 'sawtooth', 165, 163, t, 1.7, 0.055, 0.18, 640); tone(d, 'sine', 55, 54, t, 1.7, 0.08, 0.2); break;
     case 'bridgebell': [0, 0.3, 0.6, 0.9, 1.2, 1.5].forEach(o => { tone(d, 'sine', 1320, 1320, t + o, 0.26, 0.05); tone(d, 'sine', 1985, 1985, t + o, 0.16, 0.025); noise(d, t + o, 0.012, 0.03, 4200, 3); }); break;
+    // ---- the office: the telephone, the keys, the link's chirrup, a knock at a door, a car door, a door opening, a deal done
+    case 'ring': for (let k = 0; k < 2; k++) for (let i = 0; i < 7; i++) { const tt = t + k * 0.36 + i * 0.034; tone(d, 'sine', i % 2 ? 1480 : 1240, 0, tt, 0.05, 0.045); tone(d, 'triangle', i % 2 ? 2960 : 2480, 0, tt, 0.03, 0.012); } break;
+    case 'keys': for (let i = 0; i < 5; i++) noise(d, t + i * 0.055 + Math.random() * 0.02, 0.018, 0.07, 2600 + Math.random() * 1400, 3); tone(d, 'sine', 1900, 0, t + 0.34, 0.09, 0.035); break;
+    case 'edi': [0, 1, 2, 3, 4].forEach(i => tone(d, 'square', 900 + ((i * 7) % 5) * 260, 0, t + i * 0.045, 0.04, 0.02, 0.003, 3000)); tone(d, 'sine', chordTone(3, 1), 0, t + 0.26, 0.25, 0.05); break;
+    case 'knock': [0, 0.13, 0.26].forEach(o => { tone(d, 'sine', 210, 120, t + o, 0.07, 0.2); noise(d, t + o, 0.03, 0.1, 900, 1.5); }); break;
+    case 'cardoor': tone(d, 'sine', 150, 70, t, 0.12, 0.22); noise(d, t, 0.05, 0.12, 500, 0.9, 'lowpass'); break;
+    case 'lead': tone(d, 'sine', chordTone(3, 2), 0, t, 0.5, 0.11); tone(d, 'sine', chordTone(3, 0), 0, t + 0.22, 0.7, 0.11); tone(d, 'triangle', chordTone(4, 0), 0, t + 0.22, 0.2, 0.03); break;
+    case 'deal': noise(d, t, 0.05, 0.1, 3000, 2); tone(d, 'triangle', 2100, 0, t + 0.02, 0.35, 0.08); tone(d, 'sine', 3150, 0, t + 0.02, 0.2, 0.03); chordNow().forEach((n, i) => tone(d, 'triangle', mtof(n + 12), 0, t + 0.18 + i * 0.07, 0.45, 0.09)); break;
     case 'xingbell': for (let i = 0; i < 8; i++) { const f = i % 2 ? 1245 : 1568; tone(d, 'sine', f, f, t + i * 0.21, 0.19, 0.05); tone(d, 'triangle', f * 2, f * 2, t + i * 0.21, 0.08, 0.02); } break;
     case 'service': [0, 0.07, 0.14, 0.21, 0.28].forEach(o => noise(d, t + o, 0.025, 0.07, 3200, 5)); tone(d, 'triangle', 1400, 1900, t + 0.4, 0.12, 0.06); tone(d, 'sine', chordTone(2, 2), 0, t + 0.5, 0.3, 0.06); break;
     case 'breakdown': [0, 0.16, 0.36, 0.62].forEach((o, i) => tone(d, 'sawtooth', 120 - i * 18, 70 - i * 12, t + o, 0.14, 0.07, 0.01, 600)); noise(d, t + 0.75, 0.8, 0.07, 2600, 0.5, 'highpass'); tone(d, 'sine', 300, 120, t + 0.75, 0.5, 0.04); break;

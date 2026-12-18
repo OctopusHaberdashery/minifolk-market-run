@@ -49,6 +49,8 @@ function drawFigure(ctx, f, sc) {
   const zb = bounce * sq, shZ = 14.2 * sq + zb;
   let hL, hR;
   if (f.pose === 'reach') { const t = Math.sin((f.act || 0) * 13); hL = P(5.4, -2.8, 13 + t * 2.2); hR = P(5.4, 2.8, 13 - t * 2.2); }
+  else if (f.pose === 'type') { const t = Math.sin((f.act || 0) * 21); hL = P(5.6, -2.5, 12.4 + t * 1.1); hR = P(5.6, 2.5, 12.4 - t * 1.1); }
+  else if (f.slip && !(f.carry && f.carry.n > 0)) { const sw = mv ? Math.sin(ph) * 3.6 : 0; hL = P(-sw, -5.4, 8.4 + bounce * sq); hR = P(5, 3.2, 11.2 + bounce * sq); }
   else if (f.pose === 'note') { hL = P(4.6, -1.5, 11.5); hR = P(4.2, 2.2, 12.6 + Math.sin(f.bob * 9) * 0.8); }
   else if (carrying) { hL = P(cart ? 6.4 : 5.2, -3, cart ? 12 : 9.6 + zb); hR = P(cart ? 6.4 : 5.2, 3, cart ? 12 : 9.6 + zb); }
   else { const sw = mv ? Math.sin(ph) * 3.6 : Math.sin(f.bob * 1.7) * 0.4; hL = P(-sw, -5.4, 8.4 + zb); hR = P(sw, 5.4, 8.4 + zb); }
@@ -76,6 +78,7 @@ function drawFigure(ctx, f, sc) {
   }
   arm(leftNear ? sL : sR, leftNear ? hL : hR);
   if (f.pose === 'note' || (f.lead && !mv)) { const c = P(5.2, 0.4, 11.4); ctx.fillStyle = '#b07a42'; ctx.strokeStyle = INK; ctx.lineWidth = 0.6 * k; ctx.beginPath(); ctx.rect(c[0] - 2.6 * k, c[1] - 3.2 * k, 5.2 * k, 6.2 * k); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fbf3df'; ctx.fillRect(c[0] - 1.9 * k, c[1] - 2.4 * k, 3.8 * k, 4.8 * k); }
+  if (f.slip && f.pose !== 'type' && !carrying && !away) { const c = P(6, 3.2, 12.6 + bounce * sq); ctx.fillStyle = '#fbf3df'; ctx.strokeStyle = INK; ctx.lineWidth = 0.6 * k; ctx.beginPath(); ctx.rect(c[0] - 2 * k, c[1] - 3 * k, 4 * k, 5.2 * k); ctx.fill(); ctx.stroke(); ctx.fillStyle = 'rgba(61,42,31,.45)'; ctx.fillRect(c[0] - 1.2 * k, c[1] - 1.8 * k, 2.4 * k, 0.6 * k); ctx.fillRect(c[0] - 1.2 * k, c[1] - 0.4 * k, 2.4 * k, 0.6 * k); }
   if (carrying && !away) drawCarry(ctx, f, P, k, cart, Fx, Fy);
 }
 function drawCarry(ctx, f, P, k, cart, Fx, Fy) {

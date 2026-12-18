@@ -15,7 +15,10 @@ function botNeediest() {
 function botOptions() {
   const out = [], add = (kind, cost, run, need, p, small) => out.push({ kind, cost, run, need: !!need, p, small });
   // things the company cannot do without
-  for (const pd of PRODUCTS) if (pd.i <= S.level && !S.farms[pd.id]) add('farm', farmCost(pd), () => contractFarm(pd.id), true);
+  for (const pd of PRODUCTS) if (pd.i <= S.level && !S.farms[pd.id] && farmReady(pd.id)) add('farm', farmCost(pd), () => contractFarm(pd.id), true);
+  // nobody to go and see the next farm, or the next customers: that comes first
+  if (!countOf('buy') && PRODUCTS.some(pd => pd.i <= S.level + 1 && !S.farms[pd.id] && !farmReady(pd.id))) add('hire_buy', hireCost('buy', 0), () => hire('buy'), true);
+  if (!countOf('sell') && CUSTOMERS.some(c => c.lvl <= S.level + 1 && townOpen(c) && !custReady(c))) add('hire_sell', hireCost('sell', 0), () => hire('sell'), true);
   const slot = botFreeSlot(), norack = Object.keys(S.farms).find(p => capOf(p) === 0 && !S.racks.some(r => r.next === p));
   const nx = STAGES[S.stage + 1];
   if (norack) {
@@ -28,8 +31,9 @@ function botOptions() {
   } else if (slot >= 0) { const p = botNeediest(); if (p) add('rack', rackCost(S.racks.length), () => buyRack(slot, p), false, p, capOf(p) < TRUCK_CAP[S.farms[p].lv] * 1.6); }
   else if (nx && S.level >= nx.lvl) add('expand', nx.cost, () => expand());
   // everything else
-  for (const c of CUSTOMERS) if (custAvail(c) && !(S.cust[c.id] && S.cust[c.id].signed)) add('cust', custCost(c), () => signCustomer(c.id));
-  for (const role of ['recv', 'pick', 'drive']) {
+  for (const c of CUSTOMERS) if (custAvail(c) && custReady(c) && !(S.cust[c.id] && S.cust[c.id].signed)) add('cust', custCost(c), () => signCustomer(c.id));
+  for (const role of LEAD_ROLES) {
+    if (role === 'desk' && paperless()) continue;
     const n = countOf(role); if (n < ROLES[role].max) add('hire_' + role, hireCost(role, n), () => hire(role));
     if (supAllowed(role)) add('lead_' + role, supCost(role, S.sups[role]), () => hireSup(role));
   }
@@ -56,7 +60,7 @@ function botOptions() {
 }
 // What is holding the company up, as running averages: orders waiting on a picker, on a driver, on stock of each
 // produce; trucks waiting on a door or on a receiver.
-const NEED = { pick: 0, drive: 0, recv: 0, door: 0, stock: {}, late: 0 };
+const NEED = { pick: 0, drive: 0, recv: 0, door: 0, stock: {}, late: 0, desk: 0 };
 function botSense() {
   let qp = 0, qd = 0, late = 0; const qs = {};
   for (const o of S.orders) {
@@ -71,6 +75,7 @@ function botSense() {
   const k = 0.12, mix = (a, v) => a + (v - a) * k;
   NEED.pick = mix(NEED.pick, qp); NEED.drive = mix(NEED.drive, qd); NEED.door = mix(NEED.door, hold); NEED.late = mix(NEED.late, S.orders.length ? late / S.orders.length : 0);
   NEED.recv = mix(NEED.recv, dock > 0 && busyR >= nR ? dock : 0);
+  NEED.desk = mix(NEED.desk, S.orders.filter(o => o.raw && S.t - o.t0 > 22).length);
   for (const p in S.farms) NEED.stock[p] = mix(NEED.stock[p] || 0, qs[p] || 0);
 }
 // how much a purchase is worth to the company right now, compared with its price
@@ -79,6 +84,9 @@ function botWeight(o) {
   if (k === 'hire_drive' || k === 'veh' || k === 'up_drive_load' || k === 'up_drive_tune') return 0.5 + 3 * NEED.drive;
   if (k === 'hire_pick' || k.startsWith('up_pick')) return 0.5 + 3 * NEED.pick;
   if (k === 'hire_recv' || k.startsWith('up_recv')) return 0.4 + 3 * NEED.recv + 0.6 * Math.max(0, ...Object.values(NEED.stock));
+  if (k === 'hire_desk' || k === 'up_desk_hand') return 0.3 + 3 * NEED.desk;
+  if (k === 'hire_sell') return 0.4 + 0.5 * CUSTOMERS.filter(c => c.lvl <= S.level + 1 && townOpen(c) && !custReady(c)).length;
+  if (k === 'hire_buy') return 0.6;
   if (k === 'door') return 0.2 + 4 * NEED.door;
   if (k === 'truck' || k === 'truck2') return 0.2 + 3 * st;
   if (k === 'rack' || k === 'rackup') return 0.25 + 2 * st + (o.small ? 1.5 : 0);
@@ -128,7 +136,7 @@ function botLine() {
   const st = S.stats, tot = st.onTime + st.late, L = S.level;
   const mins = (BOT.lvT[L] - (BOT.lvT[L - 1] || 0)) / 60, de = st.earned - (BOT.lastE || 0), dc = st.cases - (BOT.lastC || 0); BOT.lastE = st.earned; BOT.lastC = st.cases;
   (BOT.rows = BOT.rows || []).push({ L: L - 1, mins, cpm: dc / mins, ipm: de / mins, need: LEVELS[L - 1].total });
-  return `L${String(L + 1).padStart(2)} at ${H(S.playTime)} (+${Math.round(mins)}m)  ${Math.round(dc / mins)} cases/min  ${fmt(de / mins)} coins/min  WL ${fmt(WL(L - 1))}  team ${countOf('recv')}/${countOf('pick')}/${countOf('drive')}` +
-    ` leads ${S.sups.recv}${S.sups.pick}${S.sups.drive}  racks ${S.racks.length} doors ${S.doors} stage ${S.stage}  cust ${Object.values(S.cust).filter(c => c.signed).length}  on-time ${tot ? Math.round(st.onTime / tot * 100) : 0}%  open ${S.orders.length}`;
+  return `L${String(L + 1).padStart(2)} at ${H(S.playTime)} (+${Math.round(mins)}m)  ${Math.round(dc / mins)} cases/min  ${fmt(de / mins)} coins/min  WL ${fmt(WL(L - 1))}  team ${countOf('recv')}/${countOf('pick')}/${countOf('drive')} office ${countOf('desk')}/${countOf('sell')}/${countOf('buy')} edi ${upLv('edi')}` +
+    ` leads ${S.sups.recv}${S.sups.pick}${S.sups.drive}  racks ${S.racks.length} doors ${S.doors} stage ${S.stage}  cust ${Object.values(S.cust).filter(c => c.signed).length}  on-time ${tot ? Math.round(st.onTime / tot * 100) : 0}%  open ${S.orders.length} raw ${rawOrders()}  keyed ${st.keyed} edi ${st.edi} leads ${st.leads} visits ${st.visits} deals ${st.deals}`;
 }
 function botReport() { return { level: S.level + 1, time: H(S.playTime), levels: BOT.lvT.map((t, i) => `L${i + 1}:${H(t)}`).join(' '), buys: BOT.buys, coins: Math.round(S.coins), earned: Math.round(S.stats.earned) }; }

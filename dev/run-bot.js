@@ -6,6 +6,6 @@ global.window = global; global.document = { createElement: () => fake(), getElem
 global.localStorage = { getItem: () => null, setItem() { }, removeItem() { } };
 global.performance = global.performance || { now: () => Date.now() };
 const js = f => fs.readFileSync(path.join(__dirname, '..', 'web', f), 'utf8');
-const src = ['js/data.js', 'js/art.js', 'js/map.js', 'js/sim.js', 'js/traffic.js', 'js/events.js', 'js/more.js', 'dev/bot.js'].map(js).join('\n;\n') +
+const src = ['js/data.js', 'js/art.js', 'js/map.js', 'js/sim.js', 'js/traffic.js', 'js/events.js', 'js/more.js', 'js/office.js', 'dev/bot.js'].map(js).join('\n;\n') +
   `\n;genWorld(); newGame(-1); const t0 = Date.now(); const rep = botRun(${+process.argv[2] || 30}, 0.05, ${process.argv[3] ? 1 : 0}); console.log(JSON.stringify(rep, null, 1)); console.log('took ' + ((Date.now() - t0) / 1000).toFixed(1) + 's');`;
 vm.runInThisContext(src, { filename: 'market-run-bundle.js' });

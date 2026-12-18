@@ -20,6 +20,12 @@ favourite produce and standing orders, the depot has a cold room and a floor tha
 a dispatch board, a garage and a choice of livery. A barge, a train and a coaster carry loads to the far towns, a night
 crew trades while the game is closed, and once Marigold is won a second city, Clementine Bay, waits across the water.
 
+Since 0.4 the depot has an office across the driveway. Order clerks key in what customers telephone through before
+the floor can pick it, until an EDI link takes the typing over late in the game. Sales reps drive out to win new
+customers and look in on the ones you have, and buyers go round the farms opening talks and haggling for better
+terms. On the warehouse floor, everybody now walks straight to their next job, stepping round the racks. Saves from
+earlier versions carry over: the office arrives staffed, and everything that could be signed still can be.
+
 ## Playing it
 
 Open `web/index.html` from a local web server:
@@ -53,12 +59,15 @@ made by the code.
 | `web/js/traffic.js` | Everything that drives or walks: lane following, lights, right of way, rerouting |
 | `web/js/events.js` | What goes on in town: parades, protests, roadworks, heatwaves, market days |
 | `web/js/more.js` | Added in 0.3: weather, growth, regulars, the garage, freight lines, slotting, the night shift, the second city |
+| `web/js/office.js` | Added in 0.4: order clerks and the EDI link, sales reps, buyers, and carrying older saves over |
 | `web/js/figure.js` | The Minifolk themselves |
 | `web/js/render.js` | Camera, the baked ground, the depot with its lift-off roof |
 | `web/js/render2.js` | The train, boats, lifting bridge, weather, planned rounds and cold room |
+| `web/js/render3.js` | The office wing, the company cars, and reps and buyers out on a call |
 | `web/js/audio.js` | Music, effects and ambience |
 | `web/js/ui.js` | HUD, panels, menus, touch input |
 | `web/js/ui2.js` | Panels and messages for everything in `more.js` |
+| `web/js/ui3.js` | Panels and messages for the office |
 | `web/js/main.js` | Start-up and the main loop |
 
 ## Pacing

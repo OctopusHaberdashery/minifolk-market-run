@@ -205,6 +205,7 @@ function onGameEvent2(e) {
     case 'reslot': AUDIO.sfx('built'); toast(`Your ${ROLES.pick.lead} has re-slotted <b>${e.moves} ${e.moves === 1 ? 'rack' : 'racks'}</b>. The fast sellers are by the door now.`, false, 'rack'); break;
     case 'tale': { const t = TALES.find(x => x.id === e.id); AUDIO.sfx('quest'); toast(`A story for the Scrapbook: <b>${esc(t.name)}</b>`, false, t.icon); break; }
     case 'voyage': arriveVoyage(); break;
+    default: onGameEvent3(e);
   }
 }
 ;(window.__stage = window.__stage || []).push('ui2.js loaded');

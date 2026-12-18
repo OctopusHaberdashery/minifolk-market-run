@@ -234,8 +234,9 @@ function paintRoads(g, L, X0, Y0, X1, Y1) {
 }
 function paintLot(g, L) {
   const x0 = lotX(0), y0 = lotY(0), w = LW * T, h = LH * T;
-  g.fillStyle = '#a39da4'; g.fillRect(x0, y0, (IX0 - 0.2) * T, h - T);                              // the truck yard
+  g.fillStyle = '#a39da4'; g.fillRect(x0, y0, (IX0 - 0.2) * T, 17 * T);                              // the truck yard
   g.fillStyle = '#8f8a92'; g.fillRect(x0, lotY(17), w, T);                                          // the driveway
+  paintOfficeYard(g, L);
   if (L <= 2) {
     g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 2.4; g.setLineDash([14, 14]); g.beginPath(); g.moveTo(x0 + 8, lotY(17.05)); g.lineTo(x0 + w - 8, lotY(17.05)); g.stroke(); g.setLineDash([]);
     if (L <= 1) {
@@ -244,8 +245,8 @@ function paintLot(g, L) {
     }
     // the fence, with a gate either end of the driveway
     const fence = (ax, ay, bx, by) => { g.strokeStyle = INK; g.lineWidth = 5.6; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.strokeStyle = '#b08a5a'; g.lineWidth = 3; g.stroke(); };
-    fence(x0 + 4, y0 + 4, x0 + w - 4, y0 + 4); fence(x0 + 4, y0 + 4, x0 + 4, lotY(17) - 2); fence(x0 + w - 4, y0 + 4, x0 + w - 4, lotY(17) - 2); fence(x0 + 4, y0 + h - 3, x0 + w - 4, y0 + h - 3);
-    for (const gx of [x0 + 4, x0 + w - 4]) for (const gy of [lotY(17) - 2, y0 + h - 3]) { g.fillStyle = '#f8c838'; g.strokeStyle = INK; g.lineWidth = 1.4; g.beginPath(); g.rect(gx - 5, gy - 5, 10, 10); g.fill(); g.stroke(); }
+    fence(x0 + 4, y0 + 4, x0 + w - 4, y0 + 4); fence(x0 + 4, y0 + 4, x0 + 4, lotY(17) - 2); fence(x0 + w - 4, y0 + 4, x0 + w - 4, lotY(17) - 2); fence(x0 + 4, y0 + h - 3, x0 + w - 4, y0 + h - 3); fence(x0 + 4, lotY(18) + 2, x0 + 4, y0 + h - 3); fence(x0 + w - 4, lotY(18) + 2, x0 + w - 4, y0 + h - 3);
+    for (const gx of [x0 + 4, x0 + w - 4]) for (const gy of [lotY(17) - 2, lotY(18) + 2]) { g.fillStyle = '#f8c838'; g.strokeStyle = INK; g.lineWidth = 1.4; g.beginPath(); g.rect(gx - 5, gy - 5, 10, 10); g.fill(); g.stroke(); }
   }
 }
 
@@ -543,6 +544,7 @@ function drawWarehouse(ctx) {
     for (const o of S.orders) if (o.slot >= 0) { let n = 0, p = o.lines[0].p; for (const l of o.lines) if (l.st > 0) { if (!n) p = l.p; n += l.st; } const e = staged[o.slot] || (staged[o.slot] = { n: 0, p, o, bump: 0, cnt: 0 }); e.n += n; e.cnt++; e.bump = Math.max(e.bump, o.bump || 0); }
     for (const s in staged) { const e = staged[s], p = stagePos(+s); items.push({ y: p.y, d: () => drawStaged(ctx, p, e) }); }
   }
+  if (roofA < 0.995) { drawOfficeFloor(ctx); officeItems(ctx, items); }
   for (const w of S.workers) if (!w.out) items.push({ y: w.y + w.oy, d: () => drawWorker(ctx, w) });
   for (const s of RT.sups) items.push({ y: s.y + s.oy, d: () => drawWorker(ctx, s) });
   items.sort((a, b) => a.y - b.y);
@@ -560,6 +562,7 @@ function drawWarehouse(ctx) {
     y = by0;
     for (const r of L.ship.concat([L.H])) { const gy = by0 + r * T; if (gy > y) wallRect(ctx, bx0 + bw, y, 9, gy - y); if (r < L.H) { ctx.fillStyle = '#8a8f98'; ctx.fillRect(bx0 + bw - 4, gy + 2, 16, T - 4); ctx.fillStyle = '#5aa335'; ctx.strokeStyle = INK; ctx.lineWidth = 1.3; for (const yy of [gy - 3, gy + T - 4]) { ctx.beginPath(); ctx.rect(bx0 + bw - 4, yy, 17, 7); ctx.fill(); ctx.stroke(); } } y = gy + T; }
     wallRect(ctx, bx0 - 9, by0 + bh, bw + 18, 9);
+    drawOfficeWalls(ctx);
     drawDockTags(ctx);
     if (R.sel) drawRoute(ctx, R.sel);
   }
@@ -567,6 +570,7 @@ function drawWarehouse(ctx) {
     const key = S.stage + '|' + S.doors;
     if (R.roofKey !== key) { if (R.roof) R.roof.width = R.roof.height = 0; R.roof = buildRoof(); R.roofKey = key; }
     ctx.globalAlpha = roofA; ctx.drawImage(R.roof, bx0 - 20, by0 - WALLH - 20, R.roof.width / 1.5, R.roof.height / 1.5); ctx.globalAlpha = 1;
+    drawOfficeRoof(ctx, roofA);
   }
 }
 function drawRack(ctx, r) {
@@ -589,7 +593,7 @@ function drawStaged(ctx, p, e) {
   if (CAM.z > 0.5 && e.o) { const c = CUST[e.o.c], s = iconSprite(CTYPES[c.type].icon), done = allPicked(e.o); ctx.fillStyle = done ? '#c8ecb0' : '#fbf3df'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(p.x + 13, p.y - 8 - layers * 8.4, 7.5, 0, TAU); ctx.fill(); ctx.stroke(); ctx.drawImage(s.c, p.x + 13 - 6, p.y - 14 - layers * 8.4, 12, 12); }
 }
 function drawWorker(ctx, w) {
-  const z = CAM.z, roofed = R.roofA > 0.6 && !w.lead && inside(...tileOf(w.x, w.y)) || (R.roofA > 0.6 && w.lead);
+  const z = CAM.z, roofed = R.roofA > 0.6 && !w.lead && inside(...tileOf(w.x, w.y)) || (R.roofA > 0.6 && (w.lead || inOffice(w.x, w.y)));
   if (roofed) return;
   const x = w.x, y = w.y; w.x += w.ox; w.y += w.oy;
   w.gear = (w.role === 'recv' || w.role === 'pick') ? Math.min(5, upLv(w.role + '_carry')) : (w.carry && w.carry.n > 3 ? 1 : 0);
@@ -607,7 +611,7 @@ function drawRoute(ctx, w) {
   ctx.strokeStyle = w.sup ? 'rgba(90,163,53,.9)' : 'rgba(216,70,58,.85)'; ctx.lineWidth = 3; ctx.setLineDash([3, 8]); ctx.beginPath(); ctx.moveTo(w.x, w.y);
   for (const p of w.path) ctx.lineTo(p.x, p.y);
   let px = w.path.length ? w.path[w.path.length - 1] : w;
-  for (let i = w.si + 1; i < w.steps.length; i++) { const s = w.steps[i], fake = { x: px.x, y: px.y }; for (const q of sitePath(fake, s.tx, s.ty)) ctx.lineTo(q.x, q.y); if (s.px != null) ctx.lineTo(s.px, s.py); px = { x: s.px != null ? s.px : lotX(s.tx + 0.5), y: s.py != null ? s.py : lotY(s.ty + 0.5) }; }
+  for (let i = w.si + 1; i < w.steps.length; i++) { const sp = stepSpot(w.steps[i]), fake = { x: px.x, y: px.y, jit: w.jit }; for (const q of walkPath(fake, sp.x, sp.y)) ctx.lineTo(q.x, q.y); px = sp; }
   ctx.stroke(); ctx.setLineDash([]);
   for (let i = w.si; i < w.steps.length; i++) { const s = w.steps[i]; if (s.px == null) continue; ctx.fillStyle = '#fbf3df'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(s.px, s.py, 7, 0, TAU); ctx.fill(); ctx.stroke(); ctx.fillStyle = INK; ctx.font = `800 10px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(i - w.si + 1, s.px, s.py + 0.5); }
 }
@@ -676,12 +680,13 @@ function drawMarkers(ctx) {
         const left = (o.due - S.t) / (o.due - o.t0), late = left <= 0, onway = o.lines.some(l => l.ld > 0);
         bubble(ctx, c.x, top, o.lines[0].p, { ring: late ? 1 : left, ringCol: late ? '#d8463a' : left < 0.3 ? '#e8843a' : '#5aa335', bob: true, bg: late ? '#ffd8d0' : '#fbf3df', badge: onway ? '✓' : late ? '!' : o.fav ? '♥' : o.so ? '↻' : null, badgeCol: onway ? '#5aa335' : late ? '#d8463a' : o.fav ? '#e85a8a' : o.so ? '#4f7fb8' : '#d8463a', k: o.bump ? 1 + o.bump * 0.1 : 1 });
       } else if (z > 0.2) { const s = iconSprite('heart'), d = clamp(15 / z, 14, 60); ctx.globalAlpha = 0.9; ctx.drawImage(s.c, c.x - d / 2, top - d, d, d); ctx.globalAlpha = 1; }
-    } else if (z > 0.11 && custAvail(c.def)) bubble(ctx, c.x, top, 'plus', { k: 0.8, bob: S.coins >= custCost(c.def) });
+    } else if (z > 0.11 && custAvail(c.def)) { if (custReady(c.def)) bubble(ctx, c.x, top, 'plus', { k: 0.8, bob: S.coins >= custCost(c.def) }); else bubble(ctx, c.x, top, 'handshake', { k: 0.7, bg: '#e8dcc0' }); }
   }
   // farms: what grows where, and which could be signed
   for (const p in W.farms) {
     const f = W.farms[p]; if (!inView(f.cx, f.cy, 400)) continue;
     if (S.farms[p]) { if (z < 0.22) bubble(ctx, f.cx, f.cy, p, { k: 0.85 }); }
+    else if (PROD[p].i <= S.level && !farmReady(p)) bubble(ctx, f.sx, f.sy - 54, 'tag', { k: 0.8, bg: '#e8dcc0' });
     else if (PROD[p].i <= S.level) bubble(ctx, f.sx, f.sy - 54, 'plus', { k: 0.85, bob: S.coins >= farmCost(PROD[p]) });
     else if (z > 0.2) bubble(ctx, f.sx, f.sy - 54, 'lock', { k: 0.7, bg: '#e8dcc0' });
   }
@@ -693,6 +698,7 @@ function drawMarkers(ctx) {
     if (z > 0.3) { const fx0 = lerp(w.veh.x, c.x + c.w * T * 0.2, Math.min(1, u * 2.2)), fy0 = lerp(w.veh.y, c.y + 8, Math.min(1, u * 2.2)); drawFigure(ctx, { x: fx0, y: fy0, face: Math.atan2(c.y - w.veh.y, c.x - w.veh.x), bob: R.t, moving: u < 0.45, pose: u >= 0.45 ? 'reach' : null, act: R.t, carry: { n: Math.min(3, st ? st.n : 1), p }, head: w.head, role: w.role, sup: w.sup, pop: 0, gear: 0 }, 1); }
     const r = 7 / Math.max(0.3, z); ctx.lineWidth = 4 / Math.max(0.3, z); ctx.strokeStyle = 'rgba(61,42,31,.55)'; ctx.beginPath(); ctx.arc(w.veh.x, w.veh.y - 34 / Math.max(0.5, z), r, 0, TAU); ctx.stroke(); ctx.strokeStyle = '#f8d048'; ctx.beginPath(); ctx.arc(w.veh.x, w.veh.y - 34 / Math.max(0.5, z), r, -Math.PI / 2, -Math.PI / 2 + u * TAU); ctx.stroke();
   }
+  drawCalls(ctx);
   if (z < 0.2) { const L = RT.L; bubble(ctx, lotX(IX0 + L.W / 2), lotY(IY0 + L.H / 2), 'warehouse', { k: 1.15, bg: '#ffe9a0' }); }
   drawMarkers2(ctx);
   // whatever is going on in town
@@ -785,6 +791,7 @@ function pickAt(wx, wy) {
   for (const id in W.cust) { const c = W.cust[id]; if (Math.abs(wx - c.x) < c.w * T / 2 + 4 && wy > c.y - c.h - 34 && wy < c.y + 10) return { type: 'cust', id }; }
   for (const p in W.farms) { const f = W.farms[p]; if (wx >= f.x0 * T && wx < (f.x0 + 10) * T && wy >= f.y0 * T - 20 && wy < (f.y0 + 10) * T) return { type: 'farm', p }; }
   if (z < 0.3) for (const l of W.labels) if (l.town && Math.abs(wx - l.x) < 14 * T && Math.abs(wy - l.y) < 10 * T) return { type: 'town', id: l.town };
+  if (lx >= OFF.x0 && lx < OFF.x1 && ly >= OFF.yt && ly < OFF.y1) return { type: 'office', lx };
   if (lx >= 0 && lx < LW && ly >= 0 && ly < LH) return { type: 'yard' };
   return null;
 }

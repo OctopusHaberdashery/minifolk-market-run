@@ -15,7 +15,7 @@ const countOf = role => { let n = 0; for (const w of S.workers) if (w.role === r
 // ---------------------------------------------------------------- a new company
 function newGame(slot, map) {
   S = {
-    v: 3, slot, created: Date.now(), savedAt: 0, playTime: 0, t: 0, day: 0.32,
+    v: 4, slot, created: Date.now(), savedAt: 0, playTime: 0, t: 0, day: 0.32,
     coins: 40, level: 0, lvCases: 0, lvNew: 0, lvTown: {}, won: false, crates: 0, crateN: 0,
     stats: { earned: 0, cases: 0, orders: 0, onTime: 0, late: 0, put: 0, byProd: {}, hist: [], tips: 0, big: 0, detours: 0, events: 0 },
     stage: 0, doors: 1, farms: { apple: { lv: 0, trucks: 1, g: 0 } }, racks: [{ slot: 1, p: 'apple', lv: 0, stock: 10 }],
@@ -23,8 +23,8 @@ function newGame(slot, map) {
     orders: [], nextOrder: 1, towns: {}, quest: { i: 0, gen: null }, nextId: 1, seen: {},
     badges: {}, sights: {}, bigT: 300, evT: 200, gift: '', streak: 0,
   };
-  S.map = map || 0; v3Defaults(S);
-  addWorker('recv'); addWorker('pick'); addWorker('drive');
+  S.map = map || 0; v3Defaults(S); v4Defaults(S, true);
+  addWorker('recv'); addWorker('pick'); addWorker('drive'); addWorker('desk');
   initRuntime(true);
 }
 function addWorker(role, extra) {
@@ -52,10 +52,11 @@ function serialize() {
     stats: S.stats, stage: S.stage, doors: S.doors, farms: S.farms, racks,
     workers: S.workers.map(w => ({ id: w.id, role: w.role, name: w.name, head: w.head, vl: w.vl, town: w.town, hl: w.hl, st: w.st, know: w.know, wear: w.wear ? Math.round(w.wear * 1000) / 1000 : 0, mods: w.mods })),
     sups: S.sups, up: S.up, cust: S.cust,
-    orders: S.orders.map(o => ({ id: o.id, c: o.c, t0: o.t0, due: o.due, town: o.town, n: o.n, big: o.big || undefined, so: o.so || undefined, fav: o.fav || undefined, slot: -1, lines: o.lines.map(l => ({ p: l.p, q: l.q, st: l.st + l.ld, dn: l.dn, cold: l.cold || undefined })) })),
+    orders: S.orders.map(o => ({ id: o.id, c: o.c, t0: o.t0, due: o.due, town: o.town, n: o.n, big: o.big || undefined, so: o.so || undefined, fav: o.fav || undefined, raw: o.raw || undefined, slot: -1, lines: o.lines.map(l => ({ p: l.p, q: l.q, st: l.st + l.ld, dn: l.dn, cold: l.cold || undefined })) })),
     nextOrder: S.nextOrder, towns: S.towns, quest: S.quest, nextId: S.nextId, seen: S.seen,
     badges: S.badges, sights: S.sights, bigT: S.bigT, evT: S.evT, gift: S.gift, streak: S.streak,
     map: S.map, wx: S.wx, grow: S.grow, tgrow: S.tgrow, lines: S.lines, mech: S.mech, livery: S.livery, tales: S.tales, favT: S.favT, carry: S.carry,
+    leads: S.leads, talks: S.talks, office: S.office,
   });
 }
 function saveGame() {
@@ -71,7 +72,7 @@ function loadGame(slot, data) {
   d.stats = Object.assign({ earned: 0, cases: 0, orders: 0, onTime: 0, late: 0, put: 0, byProd: {}, hist: [], tips: 0, big: 0, detours: 0, events: 0 }, d.stats);
   // a company from before 0.2: the map and the list of levels have both grown since
   if ((d.v || 1) < 2) { d.v = 2; d.won = false; d.crateN = 0; }
-  v3Defaults(d);
+  v3Defaults(d); v4Defaults(d, false);
   d.badges = d.badges || {}; d.sights = d.sights || {}; d.bigT = d.bigT == null ? 300 : d.bigT; d.evT = d.evT == null ? 120 : d.evT; d.gift = d.gift || ''; d.streak = d.streak || 0;
   d.level = Math.min(d.level, LEVEL_MAX); if (d.level >= LEVEL_MAX) d.won = true;
   for (const p in d.farms) { if (!PROD[p]) delete d.farms[p]; else d.farms[p].g = d.farms[p].g || 0; }
@@ -96,10 +97,11 @@ function initRuntime(fresh) {
   RT.doorUse = []; RT.stageUse = new Array(RT.L.H).fill(0);
   for (const o of S.orders) { o.picker = null; o.bump = 0; }
   clearCompanyVehicles();
-  for (const w of S.workers) { const p = idleSpot(w); initWorker(w, p.x, p.y); if (w.role === 'drive' || w.role === 'haul') makeWorkerVeh(w); }
+  for (const w of S.workers) { const p = idleSpot(w); initWorker(w, p.x, p.y); if (w.role === 'drive' || w.role === 'haul' || fieldRole(w.role)) makeWorkerVeh(w); }
   for (const p in S.farms) syncFarmTrucks(p, true);
   recomputeSup();
   initMore();
+  initOffice();
 }
 
 // ---------------------------------------------------------------- numbers that come from improvements
@@ -111,8 +113,8 @@ const badgeOf = w => { const n = w.st ? w.st.n : 0; return n >= WBADGE[2] ? 3 : 
 function credit(w, n) { if (!w.st) w.st = { n: 0, trips: 0 }; const b = badgeOf(w); w.st.n += n; if (badgeOf(w) > b) { if (w.veh) w.veh.vmax = vehSpeed(w); EV.push({ t: 'badge', w, lv: badgeOf(w), x: w.out && w.veh ? w.veh.x : w.x, y: w.out && w.veh ? w.veh.y : w.y }); } }
 const masteryOf = p => { const n = S.stats.byProd[p] || 0; return n >= MASTERY[2] ? 3 : n >= MASTERY[1] ? 2 : n >= MASTERY[0] ? 1 : 0; };
 // what one case sells for: the farm's grade, your rosettes for it, how it is kept, and whatever the town is in the mood for
-function casePrice(p) { const d = PROD[p], f = S.farms[p]; return d.price * (1 + GRADE_PAY * (f ? f.g || 0 : 0)) * (1 + MASTERY_PAY * masteryOf(p)) * (d.cat === 'fruit' ? 1 : 1 + 0.08 * upLv('wash')); }
-const tipRate = () => TIP + 0.05 * upLv('tips');
+function casePrice(p) { const d = PROD[p], f = S.farms[p]; return d.price * (1 + GRADE_PAY * (f ? f.g || 0 : 0)) * (1 + MASTERY_PAY * masteryOf(p)) * (d.cat === 'fruit' ? 1 : 1 + 0.08 * upLv('wash')) * (1 + dealPay() * (f ? f.deal || 0 : 0)); }
+const tipRate = () => TIP + 0.05 * upLv('tips') + careTips();
 const spiritMult = () => 1 + 0.25 * upLv('spirit');
 const graceMult = () => 1 + 0.12 * upLv('grace');
 const starNeed = k => Math.max(1, Math.ceil(STAR_AT[k] * (1 - 0.15 * upLv('loyalty'))));
@@ -125,14 +127,14 @@ const supCover = () => SUP_COVER + upLv('lead');
 function payMult(c) { const cs = S.cust[c.id]; return (1 + 0.1 * upLv('brand')) * (c.town ? TOWN[c.town].mult : 1) * (1 + 0.03 * (cs ? cs.stars : 0)); }
 function sizeMult(c) { const cs = S.cust[c.id]; return (1 + STAR_SIZE * (cs ? cs.stars : 0)) * (1 + 0.15 * upLv('catalogue')); }
 function recomputeSup() {
-  for (const role of ['recv', 'pick', 'drive']) { let left = S.sups[role] * supCover(); for (const w of S.workers) if (w.role === role) { w.sup = left > 0; left--; } }
+  for (const role of LEAD_ROLES) { let left = (S.sups[role] || 0) * supCover(); for (const w of S.workers) if (w.role === role) { w.sup = left > 0; left--; } }
   for (const w of S.workers) if (w.role === 'haul') w.sup = true;
   // the leads themselves, walking the floor
-  const want = []; for (const role of ['recv', 'pick', 'drive']) for (let k = 0; k < S.sups[role]; k++) want.push(role + k);
+  const want = []; for (const role of LEAD_ROLES) for (let k = 0; k < (S.sups[role] || 0); k++) want.push(role + k);
   RT.sups = RT.sups.filter(s => want.includes(s.key));
   for (const key of want) if (!RT.sups.some(s => s.key === key)) {
     const role = key.replace(/\d+$/, ''), s = { key, role, id: 9000 + RT.sups.length, name: pick(NAMES), head: pick(Object.keys(S.farms)), lead: true };
-    const p = tileCentre(IX0 + RT.L.W + 2, IY0 + 1); initWorker(s, p.x, p.y); RT.sups.push(s);
+    const p = officeRole(role) ? officeDoor() : tileCentre(IX0 + RT.L.W + 2, IY0 + 1); initWorker(s, p.x, p.y); RT.sups.push(s);
   }
 }
 
@@ -146,7 +148,7 @@ function buildSite() {
   for (const r of S.racks) { RT.rackAt[r.slot] = r; const [c, rw] = slotCR(r.slot); block(IX0 + 3 + 2 * c, IY0 + 2 * rw); block(IX0 + 4 + 2 * c, IY0 + 2 * rw); }
   for (let rw = 0; rw < H / 2; rw++) for (let c = 0; c < 2; c++) block(IX0 + Wd - 3 + c, IY0 + 2 * rw);   // staging spots
   for (let x = 0; x < 3; x++) block(IX0 + x, IY0);                                                   // lockers and the lead's desk
-  RT.dist.clear();
+  RT.dist.clear(); RT.nav = null;
   const old = RT.stageUse || []; RT.stageUse = new Array(H).fill(0); for (let i = 0; i < Math.min(old.length, H); i++) RT.stageUse[i] = old[i];
 }
 const inside = (lx, ly) => lx >= IX0 && lx < IX0 + RT.L.W && ly >= IY0 && ly < IY0 + RT.L.H;
@@ -173,41 +175,99 @@ function distField(tx, ty) {
   return d;
 }
 const tileDist = (ax, ay, bx, by) => { const v = distField(bx, by)[ay * LW + ax]; return v < 0 ? 999 : v; };
-function sightClear(ax, ay, bx, by) {
-  const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / (T * 0.22)), px = -(by - ay) / (d || 1) * T * 0.24, py = (bx - ax) / (d || 1) * T * 0.24;
-  const side = inside(...tileOf(ax, ay));
-  for (let i = 0; i <= n; i++) {
-    const x = ax + (bx - ax) * i / n, y = ay + (by - ay) * i / n;
-    for (const s of [-1, 0, 1]) { const [lx, ly] = tileOf(x + px * s, y + py * s); if (!walkable(lx, ly) || inside(lx, ly) !== side) return false; }
+// ---------------------------------------------------------------- walking: straight to the job, round whatever is in the way
+// Everything solid on the lot is a box: a run of racks, a wall, a desk. Each box is grown by the room a walker keeps, and
+// the corners of the grown boxes are the only places a shortest walk ever turns. So which corner can see which is worked
+// out once, whenever the floor changes; a walk is then one straight line if nothing is in the way, and otherwise goes
+// from corner to corner by the shortest way round.
+const BODY = 9;
+function navBoxes() {
+  const L = RT.L, B = [], add = (x0, y0, x1, y1) => { B.push(x0 - BODY, y0 - BODY, x1 + BODY, y1 + BODY); };
+  const bx0 = lotX(IX0), by0 = lotY(IY0), bx1 = lotX(IX0 + L.W), by1 = lotY(IY0 + L.H);
+  for (let y = IY0; y < IY0 + L.H; y++) for (let x = IX0; x < IX0 + L.W; x++) {            // racks, staging pallets, lockers: one box for each run along a row
+    if (RT.grid[y * LW + x]) continue;
+    let x1 = x; while (x1 < IX0 + L.W && !RT.grid[y * LW + x1]) x1++;
+    add(lotX(x), lotY(y), lotX(x1), lotY(y + 1)); x = x1;
+  }
+  add(bx0, lotY(0), bx1, by0);                                                             // the back wall
+  add(bx0 - 1, by0, bx0 + 1, by1); add(bx0, by1 - 1, bx1, by1 + 1);                        // the dock wall (its doors are for trucks) and the front wall
+  let y = by0;                                                                             // the delivery wall, with a gap at each shipping door
+  for (const r of L.ship.slice().sort((a, b) => a - b)) { const dy = by0 + r * T; if (dy > y) add(bx1 - 1, y, bx1 + 1, dy); y = dy + T; }
+  if (y < by1) add(bx1 - 1, y, bx1 + 1, by1);
+  if (typeof officeBoxes === 'function') officeBoxes(add);
+  return B;
+}
+function navIn(nav, x, y) { const B = nav.B; let s = null; for (let i = 0; i < B.length; i += 4) if (x > B[i] + 0.3 && x < B[i + 2] - 0.3 && y > B[i + 1] + 0.3 && y < B[i + 3] - 0.3) (s || (s = [])).push(i); return s; }
+// is the straight line from a to b clear of every box? (sk, sk2: boxes to overlook, because an end of the line is inside them)
+function navClear(nav, ax, ay, bx, by, sk, sk2) {
+  const B = nav.B, dx = bx - ax, dy = by - ay;
+  for (let i = 0; i < B.length; i += 4) {
+    const x0 = B[i] + 0.3, y0 = B[i + 1] + 0.3, x1 = B[i + 2] - 0.3, y1 = B[i + 3] - 0.3;
+    if ((ax <= x0 && bx <= x0) || (ax >= x1 && bx >= x1) || (ay <= y0 && by <= y0) || (ay >= y1 && by >= y1)) continue;
+    if ((sk && sk.includes(i)) || (sk2 && sk2.includes(i))) continue;
+    let t0 = 0, t1 = 1;
+    if (dx !== 0) { let a = (x0 - ax) / dx, b = (x1 - ax) / dx; if (a > b) { const t = a; a = b; b = t; } if (a > t0) t0 = a; if (b < t1) t1 = b; }
+    if (dy !== 0) { let a = (y0 - ay) / dy, b = (y1 - ay) / dy; if (a > b) { const t = a; a = b; b = t; } if (a > t0) t0 = a; if (b < t1) t1 = b; }
+    if (t0 < t1) return false;
   }
   return true;
 }
-// a walk from where w stands to a tile, as a short list of points
-function sitePath(w, tx, ty) {
-  let [x, y] = tileOf(w.x, w.y);
-  const d = distField(tx, ty);
-  if (d[y * LW + x] < 0) return [tileCentre(tx, ty)];
-  const pts = []; let ldx = 0, ldy = 0;
-  while (d[y * LW + x] > 0) {
-    const want = d[y * LW + x] - 1; let found = false;
-    for (const [dx, dy] of [[ldx, ldy], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      if (!dx && !dy) continue;
-      const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= LW || ny >= LH) continue;
-      if (d[ny * LW + nx] === want && canStep(x, y, nx, ny)) { x = nx; y = ny; ldx = dx; ldy = dy; found = true; break; }
-    }
-    if (!found) break;
-    pts.push(tileCentre(x, y));
+function navMake() {
+  const B = navBoxes(), px = [], py = [], ox = [], oy = [], e = 0.7;
+  const X0 = lotX(0) + 2, Y0 = lotY(0) + 2, X1 = lotX(LW) - 2, Y1 = lotY(LH) - 2;
+  const nav = RT.nav = { B, px, py, ox, oy, N: 0, adj: [], len: [], goals: new Map(), paths: new Map() };
+  for (let i = 0; i < B.length; i += 4) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const x = (sx < 0 ? B[i] : B[i + 2]) + sx * e, y = (sy < 0 ? B[i + 1] : B[i + 3]) + sy * e;
+    if (x < X0 || y < Y0 || x > X1 || y > Y1 || navIn(nav, x, y)) continue;
+    px.push(x); py.push(y); ox.push(sx); oy.push(sy); nav.adj.push([]); nav.len.push([]);
   }
-  // pull the string tight
-  const out = []; let cx = w.x, cy = w.y, i = 0;
-  while (i < pts.length) { let j = pts.length - 1; while (j > i && !sightClear(cx, cy, pts[j].x, pts[j].y)) j--; out.push(pts[j]); cx = pts[j].x; cy = pts[j].y; i = j + 1; }
+  const N = nav.N = px.length;
+  for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (navClear(nav, px[i], py[i], px[j], py[j])) { const d = Math.hypot(px[i] - px[j], py[i] - py[j]); nav.adj[i].push(j); nav.len[i].push(d); nav.adj[j].push(i); nav.len[j].push(d); }
+  return nav;
+}
+// from every corner: how far it is to this spot, and which corner comes next on the way
+function navGoal(nav, bx, by) {
+  const key = Math.round(bx) + ',' + Math.round(by); let g = nav.goals.get(key); if (g) return g;
+  const N = nav.N, d = new Float32Array(N).fill(1e9), nx = new Int16Array(N).fill(-1), done = new Uint8Array(N), sk = navIn(nav, bx, by);
+  for (let i = 0; i < N; i++) if (navClear(nav, nav.px[i], nav.py[i], bx, by, sk)) d[i] = Math.hypot(nav.px[i] - bx, nav.py[i] - by);
+  for (;;) {
+    let u = -1, best = 1e9; for (let i = 0; i < N; i++) if (!done[i] && d[i] < best) { best = d[i]; u = i; }
+    if (u < 0) break; done[u] = 1;
+    const adj = nav.adj[u], len = nav.len[u]; for (let k = 0; k < adj.length; k++) { const v = adj[k], nd = best + len[k]; if (nd < d[v]) { d[v] = nd; nx[v] = u; } }
+  }
+  g = { d, nx, sk }; if (nav.goals.size > 900) nav.goals.clear(); nav.goals.set(key, g);
+  return g;
+}
+// the points to walk through from a to b (corners carry ox, oy: the way that leads out from the box they belong to)
+function navPath(ax, ay, bx, by) {
+  const nav = RT.nav || navMake(), key = Math.round(ax) + ',' + Math.round(ay) + ',' + Math.round(bx) + ',' + Math.round(by);
+  let p = nav.paths.get(key);
+  if (!p) {
+    const g = navGoal(nav, bx, by), skA = navIn(nav, ax, ay); p = [];
+    if (!navClear(nav, ax, ay, bx, by, skA, g.sk)) {
+      let bi = -1, bd = 1e9;
+      for (let i = 0; i < nav.N; i++) { if (g.d[i] >= 1e9) continue; const d = Math.hypot(nav.px[i] - ax, nav.py[i] - ay) + g.d[i]; if (d < bd && navClear(nav, ax, ay, nav.px[i], nav.py[i], skA)) { bd = d; bi = i; } }
+      for (let i = bi, n = 0; i >= 0 && n < 99; i = g.nx[i], n++) p.push({ x: nav.px[i], y: nav.py[i], ox: nav.ox[i], oy: nav.oy[i] });
+    }
+    p.push({ x: bx, y: by });
+    if (nav.paths.size > 6000) nav.paths.clear(); nav.paths.set(key, p);
+  }
+  return p;
+}
+const navDist = (ax, ay, bx, by) => { let d = 0, x = ax, y = ay; for (const p of navPath(ax, ay, bx, by)) { d += Math.hypot(p.x - x, p.y - y); x = p.x; y = p.y; } return d; };
+// the same walk for one particular walker: everyone gives corners a slightly different berth, so they do not all tread one line
+function walkPath(w, x, y) {
+  const j = w.jit == null ? (w.jit = hash2(w.id || 1, 9, 4) * 8) : w.jit, out = [];
+  for (const p of navPath(w.x, w.y, x, y)) out.push(p.ox ? { x: p.x + p.ox * j, y: p.y + p.oy * j } : p);
   return out;
 }
+const sitePath = (w, tx, ty) => { const c = tileCentre(tx, ty); return walkPath(w, c.x, c.y); };
+const stepSpot = s => (s.px != null ? { x: s.px, y: s.py } : tileCentre(s.tx, s.ty));
 function stepWalker(w, dt, speed) {
   let left = speed * dt; w.moving = true;
   while (left > 0 && w.path.length) {
     const p = w.path[0], dx = p.x - w.x, dy = p.y - w.y, d = Math.hypot(dx, dy);
-    if (d > 0.01) w.face = Math.atan2(dy, dx);
+    if (d > 0.01) w.face = turnTo(w.face, Math.atan2(dy, dx), dt * 15);
     if (d <= left) { w.x = p.x; w.y = p.y; w.path.shift(); left -= d; } else { w.x += dx / d * left; w.y += dy / d * left; left = 0; }
   }
   w.bob += dt;
@@ -225,6 +285,7 @@ function freeStage() { let best = -1; for (let s = 0; s < RT.L.H; s++) if (RT.st
 function doorPos(d) { return { tx: IX0, ty: IY0 + 2 * d + 1, x: lotX(IX0), y: lotY(IY0 + 2 * d + 1.5) }; }
 const maxDoors = () => Math.min(DOORS_MAX, RT.L.H / 2);
 function bayOf(w) {
+  if (fieldRole(w.role)) return carBay(w);
   if (w.role === 'haul') { const k = workersOf('haul').indexOf(w); return { x: lotX(9 + k * 4.7), y: lotY(16.45), a: 0, tx: Math.floor(9 + k * 4.7), ty: 17, lane: 0 }; }
   const L = RT.L, rows = []; for (let r = 0; r < L.H; r++) if (!L.ship.includes(r)) rows.push(r);
   const ds = workersOf('drive'), b = Math.max(0, ds.indexOf(w)), col = (b / rows.length) | 0, row = rows[b % rows.length], cols = Math.ceil(Math.max(1, ds.length) / rows.length);
@@ -233,9 +294,11 @@ function bayOf(w) {
 }
 function idleSpot(w) {
   const L = RT.L;
-  if (w.lead) { const r = w.role; return tileCentre(r === 'recv' ? IX0 + 1 : r === 'pick' ? IX0 + 3 + ((Math.random() * L.cols * 2) | 0) : IX0 + L.W - 1, IY0 + 1 + 2 * ((Math.random() * L.rows) | 0)); }
-  if (w.role === 'recv') return tileCentre(IX0 + 1 + ((Math.random() * 2) | 0), IY0 + 1 + ((Math.random() * (L.H - 1)) | 0));
-  if (w.role === 'pick') return tileCentre(IX0 + L.W - 1, IY0 + ((Math.random() * L.H) | 0));
+  const near = (tx, ty) => { const c = tileCentre(tx, ty); c.x += (Math.random() - 0.5) * 18; c.y += (Math.random() - 0.5) * 14; return c; };
+  if (typeof officeIdle === 'function') { const p = officeIdle(w); if (p) return p; }
+  if (w.lead) { const r = w.role; return near(r === 'recv' ? IX0 + 1 : r === 'pick' ? IX0 + 3 + ((Math.random() * L.cols * 2) | 0) : IX0 + L.W - 1, IY0 + 1 + 2 * ((Math.random() * L.rows) | 0)); }
+  if (w.role === 'recv') return near(IX0 + 1 + ((Math.random() * 2) | 0), IY0 + 1 + ((Math.random() * (L.H - 1)) | 0));
+  if (w.role === 'pick') return near(IX0 + L.W - 1, IY0 + ((Math.random() * L.H) | 0));
   const b = bayOf(w); return { x: b.x + (w.role === 'haul' ? 0 : 6), y: b.y + (w.role === 'haul' ? T * 0.9 : T * 0.42) };
 }
 
@@ -318,12 +381,12 @@ function go(w, steps) { w.steps = steps; w.si = -1; nextStep(w); }
 function nextStep(w) {
   w.si++; const s = w.steps && w.steps[w.si];
   if (!s) { w.steps = null; w.phase = null; w.pose = null; return; }
-  w.path = sitePath(w, s.tx, s.ty); if (s.px != null) w.path.push({ x: s.px, y: s.py });
+  const p = stepSpot(s); w.path = walkPath(w, p.x, p.y);
   w.phase = 'walk';
 }
 function updateWorker(w, dt) {
   if (w.pop > 0) w.pop = Math.max(0, w.pop - dt * 3);
-  if (w.out) { updateTrip(w, dt); return; }
+  if (w.out) { if (fieldRole(w.role)) updateCall(w, dt); else updateTrip(w, dt); return; }
   w.moving = false;
   if (w.steps) {
     const s = w.steps[w.si];
@@ -340,17 +403,17 @@ function updateWorker(w, dt) {
   w.think -= dt;
   if (w.think <= 0) {
     w.think = 0.25 + Math.random() * 0.25;
-    const got = w.role === 'recv' ? findRecvJob(w) : w.role === 'pick' ? findPickJob(w) : findDriveJob(w);
+    const got = w.role === 'recv' ? findRecvJob(w) : w.role === 'pick' ? findPickJob(w) : w.role === 'desk' ? findDeskJob(w) : w.role === 'sell' ? findSellJob(w) : w.role === 'buy' ? findBuyJob(w) : findDriveJob(w);
     if (got) return;
   }
   w.idleT -= dt;
-  if (w.idleT <= 0) { w.idleT = 5 + Math.random() * 7; const p = idleSpot(w), [tx, ty] = tileOf(p.x, p.y); w.path = sitePath(w, tx, ty); if (w.role === 'drive' || w.role === 'haul') w.path.push(p); }
+  if (w.idleT <= 0) { w.idleT = 5 + Math.random() * 7; const p = idleSpot(w); w.path = walkPath(w, p.x, p.y); }
 }
 function updateLead(s, dt) {
   s.moving = false; s.sup = true;
   if (s.path.length) { stepWalker(s, dt, WALK * 0.7); return; }
   s.idleT -= dt;
-  if (s.idleT <= 0) { s.idleT = 3 + Math.random() * 6; const p = idleSpot(s), [tx, ty] = tileOf(p.x, p.y); s.path = sitePath(s, tx, ty); s.pose = null; } else s.pose = s.idleT < 2.5 ? 'note' : null;
+  if (s.idleT <= 0) { s.idleT = 3 + Math.random() * 6; const p = idleSpot(s); s.path = walkPath(s, p.x, p.y); s.pose = null; } else s.pose = s.idleT < 2.5 ? 'note' : null;
 }
 function addCarry(w, p, n, slot) { if (!w.carry) w.carry = { n: 0, p, list: [] }; w.carry.n += n; w.carry.list.push({ p, n, slot }); }
 
@@ -384,7 +447,7 @@ function putAway(w, rack, n, p) {
 function findPickJob(w) {
   const cap = carryOf('pick'), [wx, wy] = tileOf(w.x, w.y);
   for (const o of S.orders) {
-    if (o.picker) continue;
+    if (o.picker || o.raw) continue;                      // not keyed in yet: the floor has not heard of it
     let rem = 0; for (const l of o.lines) rem += l.q - l.as; if (rem <= 0) continue;
     let slot = o.slot; if (slot < 0) { slot = freeStage(); if (slot < 0) continue; }
     const sp = stageStand(slot), stops = []; let room = cap;
@@ -424,7 +487,7 @@ const orderLeft = o => { let n = 0; for (const l of o.lines) n += l.q - l.dn; re
 
 // drivers: load from the staging floor, then out on the road
 function vehCap(w) { return Math.round((w.role === 'haul' ? HAUL_CAP[w.hl || 0] : VEH[w.vl].cap) * (1 + 0.1 * upLv('drive_crates'))); }
-const vehSpeed = w => (w.role === 'haul' ? HAUL_SPEED : VEH[w.vl].speed) * tuneMult() * (1 + 0.03 * badgeOf(w)) * speedExtra(w);
+const vehSpeed = w => (w.role === 'haul' ? HAUL_SPEED : fieldRole(w.role) ? CAR_SPEED : VEH[w.vl].speed) * tuneMult() * (1 + 0.03 * badgeOf(w)) * speedExtra(w);
 function findDriveJob(w) {
   const cap = vehCap(w), town = w.role === 'haul' ? w.town : null;
   const cands = S.orders.filter(o => (o.town || null) === town && o.slot >= 0 && orderFree(o) > 0 && (allPicked(o) || orderFree(o) >= cap));
@@ -454,7 +517,7 @@ function findDriveJob(w) {
 }
 function releaseStage(o) { if (o.slot >= 0 && allPicked(o) && o.lines.every(l => l.st <= 0)) { RT.stageUse[o.slot] = Math.max(0, RT.stageUse[o.slot] - 1); o.slot = -2; } }
 function makeWorkerVeh(w) {
-  const kind = w.role === 'haul' ? TOWN[w.town].veh : VEH[w.vl].id;
+  const kind = w.role === 'haul' ? TOWN[w.town].veh : w.role === 'sell' ? 'repcar' : w.role === 'buy' ? 'buycar' : VEH[w.vl].id;
   if (w.veh) { w.veh.kind = kind; w.veh.len = VEH_LEN[kind]; } else { w.veh = mkVeh(kind, null, true); w.veh.own = w.role; w.veh.w = w; }
   if (!w.out) { const b = bayOf(w); w.veh.x = b.x; w.veh.y = b.y; w.veh.a = b.a; w.veh.route = null; w.veh.v = 0; }
   w.veh.vmax = vehSpeed(w);
@@ -581,11 +644,14 @@ function placeOrder(c, cs, big, kind) {
   const bag = pool.slice();
   { const fi = bag.indexOf(favOf(c.id)); if (fi >= 0 && (kind || Math.random() < 0.4)) chosen.push(bag.splice(fi, 1)[0]); }       // a regular asks for the favourite
   while (chosen.length < nl && bag.length) { const i = Math.min(bag.length - 1, Math.floor(Math.pow(Math.random(), 1.5) * bag.length)); chosen.push(bag.splice(i, 1)[0]); }
-  const total = Math.max(chosen.length, Math.round(rand(ct.size[0], ct.size[1]) * sizeMult(c) * (big ? 2.6 : 1)));
+  const ups = cs.up && !big ? upsellMult() : 1;                                            // a rep has looked in since the last one
+  const total = Math.max(chosen.length, Math.round(rand(ct.size[0], ct.size[1]) * sizeMult(c) * (big ? 2.6 : 1) * ups));
   const lines = chosen.map(p => ({ p, q: 0, as: 0, st: 0, cl: 0, ld: 0, dn: 0 }));
   for (let k = 0; k < total; k++) lines[k < lines.length ? k : (Math.random() * lines.length) | 0].q++;
   const o = { id: S.nextOrder++, c: c.id, lines, n: total, t0: S.t, due: S.t + (c.town ? 260 + total * 1.5 : 100 + total * 3 + (c.far || (c.far = roadDist(W.gateN[0], c.node) / T * 1.1))) * graceMult() * (big ? 1.25 : kind === 'fav' ? 0.8 : kind === 'so' ? 1.15 : 1), slot: -1, picker: null, town: c.town || null, bump: 0, big: big || null, so: kind === 'so' || undefined, fav: kind === 'fav' || undefined };
   S.orders.push(o); cs.open = o.id;
+  if (ups > 1) { cs.up = 0; o.ups = 1; S.stats.upsold++; }
+  orderArrives(o, kind);
   EV.push({ t: big ? 'big' : kind === 'fav' ? 'favour' : kind === 'so' ? 'standing' : 'order', x: c.x, y: c.y - 50, c: c.id, o });
   return o;
 }
@@ -623,10 +689,15 @@ const QUESTS = [
   { text: 'Swap a bicycle for a Cargo Trike in <b>Fleet</b>.', icon: 'bike', tool: 'fleet', check: () => S.workers.some(w => w.role === 'drive' && w.vl >= 1), reward: 60 },
   { text: 'Zoom all the way out and have a look at the whole city.', icon: 'city', check: () => !!S.seen.city, reward: 50 },
   { text: 'Have 4 customers on the books.', icon: 'heart', tool: 'customers', check: () => Object.values(S.cust).filter(c => c.signed).length >= 4, reward: 90 },
+  // the two after this were added in 0.4; saves from before it step over them (see v4Defaults)
+  { text: 'Word of mouth only goes so far. Hire a Sales Rep in <b>Team</b> and watch them drive out to find new customers.', icon: 'handshake', tool: 'team', check: () => countOf('sell') >= 1, reward: 60 },
+  { text: 'New farms want to talk terms first. Hire a Buyer in <b>Team</b> to go and see them.', icon: 'tag', tool: 'team', check: () => countOf('buy') >= 1, reward: 60 },
   { text: 'Make room: extend the building in <b>Warehouse</b>.', icon: 'warehouse', tool: 'warehouse', check: () => S.stage >= 1, reward: 200 },
   { text: 'Open a second receiving door.', icon: 'door', tool: 'warehouse', check: () => S.doors >= 2, reward: 200 },
   { text: 'Earn a customer\'s first loyalty star by delivering on time.', icon: 'star', check: () => Object.values(S.cust).some(c => c.stars >= 1), reward: 300 },
   { text: 'Grow a team to five, then hire a lead for it. Watch how they walk after that.', icon: 'clipboard', tool: 'team', check: () => S.sups.recv + S.sups.pick + S.sups.drive >= 1, reward: 1500 },
+  { text: 'Have a Sales Rep look in on a customer of yours, and watch their next order grow.', icon: 'handshake', check: () => (S.stats.visits || 0) >= 1, reward: 600 },
+  { text: 'Keep a Buyer calling on a farm you already use until the terms get better.', icon: 'tag', tool: 'farms', check: () => (S.stats.deals || 0) >= 1, reward: 800 },
 ];
 function questNow() {
   const q = S.quest;
@@ -680,6 +751,13 @@ const MILESTONES = [
   { id: 'lead3', name: 'Chain of command', text: 'Hire a lead for all three teams.', icon: 'clipboard', have: () => (S.sups.recv ? 1 : 0) + (S.sups.pick ? 1 : 0) + (S.sups.drive ? 1 : 0), need: 3 },
   { id: 'badge', name: 'Old hand', text: 'Have someone on the team earn a gold badge.', icon: 'boots', have: () => S.workers.filter(w => badgeOf(w) >= 3).length, need: 1 },
   { id: 'hub', name: 'Regional hub', text: 'Build the depot out to its full size.', icon: 'warehouse', have: () => S.stage, need: STAGES.length - 1 },
+  // ---- added in 0.4
+  { id: 'lead1', name: 'Foot in the door', text: 'Have a sales rep win over a new business.', icon: 'handshake', have: () => S.stats.leads || 0, need: 1 },
+  { id: 'lead20', name: 'Talk of the town', text: 'Have sales reps win over 20 businesses.', icon: 'handshake', have: () => S.stats.leads || 0, need: 20 },
+  { id: 'deal1', name: 'A firm handshake', text: 'Have a buyer agree better terms with a farm.', icon: 'tag', have: () => S.stats.deals || 0, need: 1 },
+  { id: 'deal25', name: 'Sharp pencil', text: 'Agree better terms with the farms 25 times.', icon: 'tag', have: () => S.stats.deals || 0, need: 25 },
+  { id: 'keyed', name: 'Fast fingers', text: 'Key in 500 orders by hand.', icon: 'phone', have: () => S.stats.keyed || 0, need: 500 },
+  { id: 'edi', name: 'Paperless office', text: 'Link every customer to the EDI system.', icon: 'server', have: () => upLv('edi'), need: 3 },
 ];
 function checkMilestones() {
   for (const m of MILESTONES) if (!S.badges[m.id] && m.have() >= m.need) { const prize = nice(WL(S.level) * 0.2 + 20); S.badges[m.id] = Math.round(S.playTime) || 1; earn(prize); EV.push({ t: 'milestone', m, prize }); }
@@ -689,9 +767,10 @@ function checkMilestones() {
 function spend(cost) { if (S.coins < cost) return false; S.coins -= cost; return true; }
 function hire(role) {
   const n = countOf(role); if (n >= ROLES[role].max || !spend(hireCost(role, n))) return false;
-  const w = addWorker(role); initWorker(w, lotX(GATE_N(S.stage)), lotY(0.9));
+  const w = addWorker(role), off = officeRole(role); initWorker(w, off ? lotX(OFF.x1 + 1.1) : lotX(GATE_N(S.stage)), off ? lotY(18.45) : lotY(0.9));
+  if (fieldRole(role)) makeWorkerVeh(w);
   if (role === 'drive') { makeWorkerVeh(w); for (const d of workersOf('drive')) if (!d.out) makeWorkerVeh(d); }
-  const p = idleSpot(w), [tx, ty] = tileOf(p.x, p.y); w.path = sitePath(w, tx, ty); w.pop = 1;
+  const p = idleSpot(w); w.path = walkPath(w, p.x, p.y); w.pop = 1;
   recomputeSup();
   EV.push({ t: 'hire', x: w.x, y: w.y, role });
   return w;
@@ -704,7 +783,7 @@ function buyRack(slot, p) {
   if (RT.rackAt[slot] || !slotOpen(slot) || !S.farms[p] || !spend(rackCost(S.racks.length))) return false;
   const r = { slot, p, lv: 0, stock: 0, res: 0, inc: 0, bump: 1 }; S.racks.push(r); buildSite();
   // nobody is left standing inside it
-  for (const w of S.workers.concat(RT.sups)) if (!w.out) { const [tx, ty] = tileOf(w.x, w.y); if (!walkable(tx, ty)) { w.y += T; } if (w.steps && w.phase === 'walk') { const s = w.steps[w.si]; w.path = sitePath(w, s.tx, s.ty); if (s.px != null) w.path.push({ x: s.px, y: s.py }); } else if (!w.steps) w.path = []; }
+  for (const w of S.workers.concat(RT.sups)) if (!w.out) { const [tx, ty] = tileOf(w.x, w.y); if (!walkable(tx, ty)) { w.y += T; } if (w.steps && w.phase === 'walk') { const p = stepSpot(w.steps[w.si]); w.path = walkPath(w, p.x, p.y); } else if (!w.steps) w.path = []; }
   const rc = rackRect(slot); EV.push({ t: 'built', x: rc.x + T, y: rc.y });
   return true;
 }
@@ -722,12 +801,12 @@ function setRackProduct(slot, p) {
   }
   r.next = p; rackFlip(r); r.bump = 1; return true;
 }
-function contractFarm(p) { const d = PROD[p]; if (S.farms[p] || d.i > S.level || !spend(farmCost(d))) return false; S.farms[p] = { lv: 0, trucks: 1, g: 0 }; syncFarmTrucks(p); EV.push({ t: 'contract', x: W.farms[p].cx, y: W.farms[p].cy, p }); return true; }
+function contractFarm(p) { const d = PROD[p]; if (S.farms[p] || d.i > S.level || !farmReady(p) || !spend(farmCost(d))) return false; S.farms[p] = { lv: 0, trucks: 1, g: 0, deal: 0, dv: 0 }; syncFarmTrucks(p); EV.push({ t: 'contract', x: W.farms[p].cx, y: W.farms[p].cy, p }); return true; }
 function upFarmTruck(p) { const f = S.farms[p]; if (!f || f.lv >= TRUCK_CAP.length - 1 || !spend(farmTruckCost(PROD[p], f.lv))) return false; f.lv++; syncFarmTrucks(p); EV.push({ t: 'buy' }); return true; }
 function upFarmGrade(p) { const f = S.farms[p]; if (!f || (f.g || 0) >= GRADES.length - 1 || !spend(farmGradeCost(PROD[p], f.g || 0))) return false; f.g = (f.g || 0) + 1; EV.push({ t: 'grade', p, g: f.g, x: W.farms[p].cx, y: W.farms[p].cy }); return true; }
 function addFarmTruck(p) { const f = S.farms[p]; if (!f || f.trucks >= FARM_TRUCKS_MAX || !spend(farmExtraCost(PROD[p], f.trucks))) return false; f.trucks++; syncFarmTrucks(p); EV.push({ t: 'buy' }); return true; }
 function custAvail(c) { return c.lvl <= S.level && (!c.town || (S.towns[c.town] && S.towns[c.town].open)); }
-function signCustomer(id) { const c = CUST[id]; if ((S.cust[id] && S.cust[id].signed) || !custAvail(c) || !spend(custCost(c))) return false; S.cust[id] = { signed: true, stars: 0, done: 0, next: 3 + Math.random() * 5, open: 0 }; EV.push({ t: 'signed', x: W.cust[id].x, y: W.cust[id].y - 40, c: id }); return true; }
+function signCustomer(id) { const c = CUST[id]; if ((S.cust[id] && S.cust[id].signed) || !custAvail(c) || !custReady(c) || !spend(custCost(c))) return false; S.cust[id] = { signed: true, stars: 0, done: 0, next: 3 + Math.random() * 5, open: 0 }; EV.push({ t: 'signed', x: W.cust[id].x, y: W.cust[id].y - 40, c: id }); return true; }
 function expand() {
   const nx = STAGES[S.stage + 1]; if (!nx || S.level < nx.lvl || !spend(nx.cost)) return false;
   // the staging floor moves with the east wall: whatever is on it goes along
@@ -761,6 +840,7 @@ function update(dt) {
   updateEvents(dt);
   updateTraffic(dt);
   updateMore(dt);
+  updateOffice(dt);
   RT.mileT -= dt; if (RT.mileT <= 0) { RT.mileT = 2.5; checkMilestones(); }
   RT.minT += dt;
   if (RT.minT >= 10) { RT.rate = RT.rate * 0.6 + (RT.minAcc * 6) * 0.4; S.stats.hist.push(Math.round(RT.minAcc)); if (S.stats.hist.length > 180) S.stats.hist.shift(); RT.minAcc = 0; RT.minT = 0; }

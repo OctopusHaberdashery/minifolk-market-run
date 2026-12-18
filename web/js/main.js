@@ -22,7 +22,8 @@ function startGame(slot, fresh) {
   else { CAM.x = wh.x; CAM.y = wh.y; CAM.z = wh.z * 0.6; clampCam(); flyTo(wh, 1.4); }
   saveT = 0; saveGame(); keepAwake();
   if (fresh) setTimeout(() => { if (UI.inGame && S.playTime < 30) toast('Welcome to ' + cityName() + '! Your first apple truck is on its way.', false, 'apple'); }, 3400);
-  else setTimeout(() => nightReport(morningPost), 2200);
+  else setTimeout(() => nightReport(() => officeNote(morningPost)), 2200);
+  if (fresh) setTimeout(officeHello, 11000);
 }
 function toTitle() {
   UI.inGame = false; UI.paused = false;
