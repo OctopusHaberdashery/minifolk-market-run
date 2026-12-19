@@ -94,7 +94,7 @@ function findDeskJob(w) {
   w.keys = null; w.slip = 0;
   if (paperless()) return false;
   const busy = new Set(); for (const x of S.workers) if (x.role === 'desk' && x !== w && x.steps && x.keys) for (const o of x.keys) busy.add(o);
-  const list = S.orders.filter(o => o.raw && !busy.has(o)); if (!list.length) return false;
+  const list = S.orders.filter(o => o.raw && !busy.has(o)); if (!list.length) return creditJob(w);
   if (w.sup) list.sort((a, b) => a.due - b.due); else shuffle(list);                    // an office manager has the most pressing typed up first
   const mine = list.slice(0, list.length >= 6 ? 3 : list.length >= 3 ? 2 : 1), d = deskSpot(Math.max(0, workersOf('desk').indexOf(w))), t = traySpot();
   w.keys = mine; w.note = 'Keying in an order';
@@ -106,7 +106,7 @@ function findDeskJob(w) {
 
 // ---------------------------------------------------------------- who is ready to do business
 const townOpen = c => !c.town || !!(S.towns[c.town] && S.towns[c.town].open);
-const custReady = c => c.lvl <= WALKIN || !!S.leads[c.id] || !!(S.cust[c.id] && S.cust[c.id].signed);
+const custReady = c => c.lvl <= WALKIN || (S.leads[c.id] || 0) >= leadNeed(c) || !!(S.cust[c.id] && S.cust[c.id].signed);
 const farmReady = p => PROD[p].i <= WALKIN || !!S.talks[p] || !!S.farms[p];
 const dealPay = () => DEAL_PAY + 0.01 * upLv('buy_deal');
 const upsellMult = () => 1 + UPSELL + 0.1 * upLv('sell_up');
@@ -205,8 +205,8 @@ function callDone(w, c) {
     return;
   }
   const cs = S.cust[c.id];
-  if (cs && cs.signed) { cs.up = 1; cs.vis = S.t; S.stats.visits++; EV.push({ t: 'visit', c: c.id, x, y, w }); }
-  else if (!custReady(CUST[c.id])) { S.leads[c.id] = 1; S.stats.leads++; EV.push({ t: 'lead', c: c.id, x, y, w }); }
+  if (cs && cs.signed) { repCalled(c, cs); cs.up = 1; cs.vis = S.t; S.stats.visits++; EV.push({ t: 'visit', c: c.id, x, y, w }); }
+  else if (!custReady(CUST[c.id])) { S.leads[c.id] = (S.leads[c.id] || 0) + 1; S.stats.leads++; EV.push({ t: 'lead', c: c.id, x, y, w, left: Math.max(0, leadNeed(CUST[c.id]) - S.leads[c.id]) }); }
 }
 
 // ---------------------------------------------------------------- one step of time

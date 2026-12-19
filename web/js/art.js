@@ -296,7 +296,7 @@ function drawSignPost(g, icon) { inkLine(g, 0, 0, 0, -30, '#8a5a32', 2.4); box(g
 
 // ---------------------------------------------------------------- trees and other scenery
 function drawTree(g, v, fruit) {
-  const r = mulberry(v * 77 + 5), cols = [['#3f8a3a', '#5aaa48'], ['#4a9a3a', '#6aba4a'], ['#2f7a44', '#48a05a'], ['#6a9a2a', '#8aba3a']][v % 4];
+  const r = mulberry(v * 77 + 5), cols = (typeof seasonTree === 'function' && seasonTree(v)) || [['#3f8a3a', '#5aaa48'], ['#4a9a3a', '#6aba4a'], ['#2f7a44', '#48a05a'], ['#6a9a2a', '#8aba3a']][v % 4];
   g.beginPath(); g.ellipse(0, 0, 20, 6, 0, 0, TAU); g.fillStyle = 'rgba(30,40,10,.22)'; g.fill();
   poly(g, [-4, 0, -2.5, -26, 2.5, -26, 4, 0]); fs(g, '#7a5230', 1.2);
   const blobs = [[-12, -34, 14], [12, -34, 14], [0, -46, 17], [-7, -27, 11], [8, -26, 11]];

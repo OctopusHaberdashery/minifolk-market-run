@@ -31,6 +31,17 @@ sprite much sharper, supersamples the picture, puts more traffic and more people
 follow the sun, drifting cloud shadows, glints on the water, exhaust, headlight beams and tail lights, rain splashes and
 birds. It is only offered on a device with a mouse; phones and tablets keep Low, Medium and High.
 
+0.6 adds ten things. **Freshness**: every case has a shelf life, pickers take the oldest first, crisp cases sell for a
+little more and tired ones for less, and **inspectors** at the dock send poor cases back. **Ripening rooms** take
+tomatoes, bananas, avocados, peaches, pears and mangoes in green and send them out ready to eat. **Forklifts** move a
+pallet at a time and charge at the dock wall, with high-bay racking to go with them. Pickers now slip up, so a
+**checker** counts each order before it leaves; a wrong one means a refund and a credit note for the office. The year has
+four **seasons** of six days, with produce in and out of season and four holidays. A **rival**, Thistle & Co., holds some
+of the customers and courts yours after late orders. Big accounts put work out to **tender**. Everyone on the **team**
+has a knack, can be trained, takes tea breaks and can be promoted to lead. On a **PC** there is a keyboard (press K for
+the list), hover tips, pause and double speed, and fullscreen. And a new company can be a **scenario** or the **weekly
+challenge**, while a voyage to the second city takes one keepsake along. Saves from earlier versions carry over.
+
 ## Playing it
 
 Open `web/index.html` from a local web server:
@@ -50,6 +61,15 @@ python pwa/build.py
 bundles the game into `pwa/build/`: one page, an icon set and a service worker. Host that folder on any https address,
 open it in Safari, then Share → Add to Home Screen. It opens full screen and works offline. Saves live on the device.
 
+## Putting it on a PC
+
+```
+python pwa/desktop.py
+```
+
+makes `dist/minifolk-market-run-html5.zip`: the whole game as one page in a zip, the shape Itch.io wants for an HTML5
+game (set it to play in the browser, fullscreen button on). Unzipped, the page also opens straight from the disk.
+
 ## How it is put together
 
 Plain JavaScript on a 2D canvas, no libraries and no image or sound files: every picture is drawn and every sound is
@@ -65,19 +85,23 @@ made by the code.
 | `web/js/events.js` | What goes on in town: parades, protests, roadworks, heatwaves, market days |
 | `web/js/more.js` | Added in 0.3: weather, growth, regulars, the garage, freight lines, slotting, the night shift, the second city |
 | `web/js/office.js` | Added in 0.4: order clerks and the EDI link, sales reps, buyers, and carrying older saves over |
+| `web/js/plus.js` | Added in 0.6: freshness, inspectors, ripening rooms, forklifts, checkers and credits, seasons, the rival, tenders, staff knacks and training, scenarios |
 | `web/js/figure.js` | The Minifolk themselves |
 | `web/js/render.js` | Camera, the baked ground, the depot with its lift-off roof |
 | `web/js/render2.js` | The train, boats, lifting bridge, weather, planned rounds and cold room |
 | `web/js/render3.js` | The office wing, the company cars, and reps and buyers out on a call |
 | `web/js/render4.js` | Added in 0.5: the Ultra picture for a PC (sun shadows, cloud shadows, glinting water, exhaust, beams, splashes, birds) |
+| `web/js/render5.js` | Added in 0.6: ripening rooms, forklifts, the tea urn, the rival's flags, and the colours of the seasons |
 | `web/js/audio.js` | Music, effects and ambience |
 | `web/js/ui.js` | HUD, panels, menus, touch input |
 | `web/js/ui2.js` | Panels and messages for everything in `more.js` |
 | `web/js/ui3.js` | Panels and messages for the office |
+| `web/js/ui4.js` | Panels and messages for everything in `plus.js`, the calendar, and the scenario picker |
+| `web/js/pc.js` | Added in 0.6: keyboard, hover tips, pause and double speed, fullscreen |
 | `web/js/main.js` | Start-up and the main loop |
 
 ## Pacing
 
 `node dev/run-bot.js 30` plays the whole game without a browser, using the autoplayer in `web/dev/bot.js`, and prints
 when each level was reached. The level sizes in `data.js` (`LEVEL_CASES`) were set from it: the autoplayer takes about
-15 to 17 hours, a person 17 to 20. Change `PACE` in `data.js` to stretch or squeeze the whole game.
+16 to 18 hours, a person 17 to 20. Change `PACE` in `data.js` to stretch or squeeze the whole game.

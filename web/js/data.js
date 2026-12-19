@@ -1,7 +1,7 @@
 // Minifolk Market Run — the numbers: produce, customers, vehicles, costs and levels.
 'use strict';
 
-const VERSION = '0.5';
+const VERSION = '0.6';
 const T = 48;                      // world units per tile
 const DAY_LEN = 540;               // seconds in a game day
 const SAVE_KEY = s => 'minifolk_market_run_save_' + s;
@@ -130,7 +130,7 @@ const VEH = [
 // ---------------------------------------------------------------- improvements bought once for the whole company
 // cost(k): price of level k + 1 when at level k. lvl(k): company level needed for it.
 const UPG = {
-  recv_carry: { group: 'recv', name: 'Receiving gear', tiers: ['By hand', 'Hand truck', 'Platform cart', 'Pallet jack', 'Electric jack', 'Forklift forks'], vals: [2, 4, 7, 12, 20, 32], cost: k => nice(130 * Math.pow(9.5, k)), lvl: k => [1, 4, 8, 12, 16][k], desc: v => 'Receivers move ' + v + ' cases a trip.' },
+  recv_carry: { group: 'recv', name: 'Receiving gear', tiers: ['By hand', 'Hand truck', 'Platform cart', 'Pallet jack', 'Electric jack', 'Ride-on jack'], vals: [2, 4, 7, 12, 20, 32], cost: k => nice(130 * Math.pow(9.5, k)), lvl: k => [1, 4, 8, 12, 16][k], desc: v => 'Receivers move ' + v + ' cases a trip.' },
   recv_speed: { group: 'recv', name: 'Sturdy boots', max: 5, cost: k => nice(180 * Math.pow(5.2, k)), lvl: k => k * 3, desc: () => 'Receivers walk 12% faster a pair.' },
   recv_hand: { group: 'recv', name: 'Dock scanners', max: 5, cost: k => nice(240 * Math.pow(5.4, k)), lvl: k => 1 + k * 3, desc: () => 'Receivers handle each case 15% quicker a step.' },
   pick_carry: { group: 'pick', name: 'Picking gear', tiers: ['By hand', 'Basket trolley', 'Picking cart', 'Pallet jack', 'Electric jack', 'Order picker'], vals: [2, 4, 7, 12, 20, 32], cost: k => nice(110 * Math.pow(9.5, k)), lvl: k => [1, 4, 8, 12, 16][k], desc: v => 'Pickers carry ' + v + ' cases a trip.' },
@@ -268,7 +268,7 @@ const CUSTOMERS = [
   { id: 's5', name: 'Sandcastle Clinic', type: 'hospital', lvl: 25, town: 'saffron' },
 ];
 const CUST = {}; CUSTOMERS.forEach((c, i) => { c.i = i; CUST[c.id] = c; });
-const custCost = c => c.id === 'c0' ? 0 : nice(WL(c.lvl) * 0.32 * (0.6 + CTYPES[c.type].size[1] / 22) + 14);
+const custCost = c => c.id === 'c0' ? 0 : nice((WL(c.lvl) * 0.32 * (0.6 + CTYPES[c.type].size[1] / 22) + 14) * (typeof rivalMult === 'function' ? rivalMult(c) : 1));
 const STAR_AT = [3, 10, 25, 60, 140];        // on-time orders for each loyalty star
 const STAR_SIZE = 0.28;                       // each star makes orders this much bigger
 const TIP = 0.25;                             // paid on top when an order arrives on time

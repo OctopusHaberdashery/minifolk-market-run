@@ -5,7 +5,7 @@
 
 const BOT = { log: [], lvT: [0], buys: {}, lateAt: 0, t: 0, spent: 0, idle: 0 };
 
-function botFreeSlot() { for (const s of allSlots()) if (slotOpen(s) && !RT.rackAt[s]) return s; return -1; }
+function botFreeSlot() { for (const s of allSlots()) if (slotOpen(s) && !RT.rackAt[s] && !roomAt(s)) return s; return -1; }
 // the produce most in want of shelf space: least capacity for what is asked of it
 function botNeediest() {
   let best = null, bv = 1e9;
@@ -38,6 +38,13 @@ function botOptions() {
     if (supAllowed(role)) add('lead_' + role, supCost(role, S.sups[role]), () => hireSup(role));
   }
   for (const id in UPG) if (upAvail(id)) add('up_' + id, UPG[id].cost(upLv(id)), () => buyUp(id));
+  // added in 0.6: inspectors, checkers, forklifts, ripening rooms and training
+  { const n = countOf('check'); if (S.level >= ROLES.check.lvl && n < Math.min(ROLES.check.max, Math.ceil(countOf('pick') / 3))) add('hire_check', hireCost('check', n), () => hire('check')); }
+  { const n = countOf('qc'); if (S.level >= ROLES.qc.lvl && n < Math.min(ROLES.qc.max, Math.ceil(S.doors / 2))) add('hire_qc', hireCost('qc', n), () => hire('qc')); }
+  if (S.level >= FORK_LVL && S.forks < forkMax()) add('fork', forkCost(S.forks), () => buyFork());
+  { const green = Object.keys(S.farms).filter(p => RIPENS[p]).length; if (!norack && slot >= 0 && S.level >= ROOM_LVL && S.rooms.length < Math.min(ROOM_MAX, Math.ceil(green / 2))) add('room', roomCost(S.rooms.length), () => buildRoom(slot)); }
+  for (const r of S.rooms) if (r.lv < ROOM_CAP.length - 1) add('roomup', roomUpCost(r), () => upRoom(r.slot));
+  for (const w of S.workers) if (w.role !== 'haul' && (w.gr || 0) < 3) add('train', trainCost(w), () => trainWorker(w.id));
   for (const r of S.racks) if (r.lv < RACK_CAP.length - 1) add('rackup', rackUpCost(PROD[r.p], r.lv), () => upRack(r.slot), false, r.p, capOf(r.p) < TRUCK_CAP[S.farms[r.p].lv] * 1.6);
   for (const p in S.farms) {
     const f = S.farms[p];
@@ -87,6 +94,10 @@ function botWeight(o) {
   if (k === 'hire_desk' || k === 'up_desk_hand') return 0.3 + 3 * NEED.desk;
   if (k === 'hire_sell') return 0.4 + 0.5 * CUSTOMERS.filter(c => c.lvl <= S.level + 1 && townOpen(c) && !custReady(c)).length;
   if (k === 'hire_buy') return 0.6;
+  if (k === 'hire_check' || k === 'hire_qc') return 1.4;
+  if (k === 'fork') return 0.6 + 3 * NEED.recv;
+  if (k === 'room' || k === 'roomup') return 0.9;
+  if (k === 'train') return 0.45;
   if (k === 'door') return 0.2 + 4 * NEED.door;
   if (k === 'truck' || k === 'truck2') return 0.2 + 3 * st;
   if (k === 'rack' || k === 'rackup') return 0.25 + 2 * st + (o.small ? 1.5 : 0);
@@ -126,7 +137,7 @@ function botRun(hours, dt, quiet) {
   const end = S.playTime + hours * 3600; let think = 0, lastLv = S.level;
   while (S.playTime < end && S.level < LEVEL_MAX) {
     update(dt); EV.length = 0;
-    think -= dt; if (think <= 0) { think = 1.5; botSense(); for (let i = 0; i < 6 && botThink(); i++); if (!S.mech) serviceAll(); if (S.playTime > (BOT.slotT || 0)) { BOT.slotT = S.playTime + 600; if (reslot()) BOT.buys.reslot = (BOT.buys.reslot || 0) + 1; } }
+    think -= dt; if (think <= 0) { think = 1.5; botSense(); if (S.tender && S.tender.offer) { bidTender(1); BOT.buys.bid = (BOT.buys.bid || 0) + 1; } for (let i = 0; i < 6 && botThink(); i++); if (!S.mech) serviceAll(); if (S.playTime > (BOT.slotT || 0)) { BOT.slotT = S.playTime + 600; if (reslot()) BOT.buys.reslot = (BOT.buys.reslot || 0) + 1; } }
     if (S.level !== lastLv) { lastLv = S.level; BOT.lvT[S.level] = S.playTime; if (!quiet) console.log(botLine()); }
   }
   return botReport();

@@ -27,7 +27,7 @@ function resetEvents() {
 const eventOn = k => RT.events.find(e => e.k === k);
 // how much more a case pays because of what is going on
 function eventPayMult(p, c) {
-  let m = 1; const sp = spiritMult();
+  let m = holPay(p); const sp = spiritMult();
   for (const e of RT.events) {
     if (e.k === 'heat' && PROD[p].cat === 'fruit') m *= 1 + 0.4 * sp;
     else if (e.k === 'cold' && PROD[p].cat === 'veg') m *= 1 + 0.4 * sp;

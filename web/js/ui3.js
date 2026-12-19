@@ -62,7 +62,7 @@ function officeWorkerCard(w) {
 function prospectCard(c, ct, sel, fb) {
   const on = S.workers.find(w => w.role === 'sell' && w.calls && w.calls.some(q => q.id === c.id)), reps = countOf('sell');
   const s = on ? `${esc(on.name)} is on the way to call on them.` : reps ? 'On the list: a rep will call when one is free.' : 'They have not heard of you. Somebody has to call on them first.';
-  return `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${ct.name} · ${s}</div></div>${fb}${reps ? `<span class="chip">${iconImg('handshake', 'sm')}Needs a call</span>` : '<button class="btn sm" data-a="goto" data-v="team:sell">Hire a rep</button>'}</div></div>`;
+  return `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}${rivalLine(c)}</div><div class="s">${ct.name} · ${s}${leadNeed(c) > 1 ? ' Two calls, as they buy from ' + RIVAL + ' now.' : ''}</div></div>${fb}${reps ? `<span class="chip">${iconImg('handshake', 'sm')}Needs a call</span>` : '<button class="btn sm" data-a="goto" data-v="team:sell">Hire a rep</button>'}</div></div>`;
 }
 function farmTalkCard(pd, wf, sel) {
   const on = S.workers.find(w => w.role === 'buy' && w.calls && w.calls.some(q => q.id === pd.id)), n = countOf('buy');
@@ -100,7 +100,8 @@ function onGameEvent3(e) {
     case 'knock': AUDIO.world('knock', e.x, e.y); break;
     case 'carback': AUDIO.world('cardoor', e.x, e.y); break;
     case 'lead': {
-      const c = CUST[e.c]; AUDIO.sfx('lead'); fxRing(e.x, e.y + 30, '#bfeee8', 60); fxText(e.x, e.y, S.level >= c.lvl ? 'Ready to sign!' : 'Won over', '#bfeee8', 'handshake');
+      const c = CUST[e.c]; if (e.left > 0) { if (CAM.z > 0.3) fxText(e.x, e.y, 'One more call', '#bfeee8', 'handshake'); break; }
+      AUDIO.sfx('lead'); fxRing(e.x, e.y + 30, '#bfeee8', 60); fxText(e.x, e.y, S.level >= c.lvl ? 'Ready to sign!' : 'Won over', '#bfeee8', 'handshake');
       toast(`${esc(e.w.name)} has won over <b>${esc(c.name)}</b>. ${S.level >= c.lvl ? 'They are ready to sign: look under Customers.' : 'They will sign as soon as you reach ' + lvl1(c.lvl) + '.'}`, false, 'handshake'); break;
     }
     case 'visit': AUDIO.world('tip', e.x, e.y); if (CAM.z > 0.3) fxText(e.x, e.y, 'Bigger order next', '#bfeee8', 'handshake'); break;
@@ -113,6 +114,7 @@ function onGameEvent3(e) {
       toast(`${esc(e.w.name)} has talked the ${pd.one.toLowerCase()} farm round to <b>${DEAL_NAME[e.lv].toLowerCase()}</b>. Every case of ${pd.name.toLowerCase()} is now worth ${Math.round(dealPay() * e.lv * 100)}% more.`, false, 'tag'); break;
     }
     case 'haggle': if (CAM.z > 0.3) fxText(e.x, e.y, e.left + (e.left === 1 ? ' more visit' : ' more visits'), '#ffe9a0', 'tag'); break;
+    default: onGameEvent4(e);
   }
 }
 

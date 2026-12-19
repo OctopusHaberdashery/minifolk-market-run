@@ -6,23 +6,23 @@ const DEV = (() => { const m = /[?&]dev=(\d+)/.exec(location.search); return m ?
 let DEV_SPEED = DEV || 1;
 let lastT = 0, acc = 0, saveT = 0, fpsN = 0, fpsT = 0, frameAcc = 0, hidden = false, titleT = 0;
 
-function startGame(slot, fresh) {
+function startGame(slot, fresh, mode) {
   let ok = false;
   if (!fresh) { try { ok = loadGame(slot); } catch (e) { console.error(e); ok = false; } if (!ok) { toast("That save couldn't be opened.", true, 'warn'); return; } }
-  else newGame(slot);
+  else newGame(slot, undefined, mode);
   SET.lastSlot = slot; saveSettings();
   if (!fresh) nightShift();
   UI.inGame = true; UI.paused = false; UI.hintMini = false; UI.outT = {};
   $('title').classList.add('hidden'); document.querySelector('.ver').classList.add('hidden');
   $('hud').classList.remove('hidden');
-  closePanel(); buildHud(); flushChunks();
+  closePanel(); buildHud(); pcHud(); flushChunks();
   // open on the whole of Marigold, then swoop down to the depot and lift the roof off
   const wh = viewTarget('warehouse');
   if (fresh) { const c = viewTarget('city'); CAM.x = c.x; CAM.y = c.y; CAM.z = c.z; clampCam(); flyTo(wh, 3.2); S.seen.city = false; }
   else { CAM.x = wh.x; CAM.y = wh.y; CAM.z = wh.z * 0.6; clampCam(); flyTo(wh, 1.4); }
   saveT = 0; saveGame(); keepAwake();
   if (fresh) setTimeout(() => { if (UI.inGame && S.playTime < 30) toast('Welcome to ' + cityName() + '! Your first apple truck is on its way.', false, 'apple'); }, 3400);
-  else setTimeout(() => nightReport(() => officeNote(morningPost)), 2200);
+  else setTimeout(() => nightReport(() => officeNote(() => plusNote(morningPost))), 2200);
   if (fresh) setTimeout(officeHello, 11000);
 }
 function toTitle() {
@@ -46,9 +46,9 @@ function frame(now) {
   if (!(dt > 0)) { lastT = now; return; }
   if (SET.fps > 0) { const min = 1 / SET.fps - 0.003; frameAcc += dt; lastT = now; if (frameAcc < min) return; dt = frameAcc; frameAcc = 0; } else lastT = now;
   dt = Math.min(dt, 0.25);
-  const running = !UI.paused || !UI.inGame;
+  const running = (!UI.paused && !PC.pause) || !UI.inGame;
   if (running) {
-    acc += dt * (UI.inGame ? DEV_SPEED : 1);
+    acc += dt * (UI.inGame ? DEV_SPEED * PC.speed : 1);
     let n = 0;
     while (acc > 0.0001 && n < 400) { const st = Math.min(0.05, acc); update(st); acc -= st; n++; }
     if (n >= 400) acc = 0;
@@ -57,6 +57,7 @@ function frame(now) {
   }
   if (UI.inGame) {
     updateFling(dt);
+    pcTick(dt);
     updateHud(dt);
     if (running) { saveT += dt; if (saveT >= SET.autosave) { saveT = 0; saveGame(); } }
   } else {
@@ -121,7 +122,7 @@ function boot() {
   R.cv = $('game'); R.ctx = R.cv.getContext('2d', { alpha: false });
   stage('settings'); applySettings();
   resizeView();
-  stage('input'); setupInput();
+  stage('input'); setupInput(); pcSetup();
   stage('title'); toTitle();
   stage('first frame'); render(0.016);
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }

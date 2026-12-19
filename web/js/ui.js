@@ -107,7 +107,7 @@ function buildHud() {
   $('hGoal').onclick = () => { AUDIO.sfx('click'); openPanel('office', null, 'goals'); };
   $('hCoins').onclick = () => { AUDIO.sfx('click'); openPanel('office', null, 'ledger'); };
   $('hOrders').onclick = () => { AUDIO.sfx('click'); openPanel('orders'); };
-  $('hWx').onclick = wxInfo;
+  $('hWx').onclick = () => { AUDIO.sfx('click'); openPanel('calendar'); };
   $('hint').onclick = e => {
     const a = e.target.closest('[data-a]'); if (!a) { if (UI.hintMini) { UI.hintMini = false; UI.lastHud.q = null; } return; }
     AUDIO.sfx('click');
@@ -187,6 +187,7 @@ function updateAlerts() {
   if (RT.trucks.some(t => t.state === 'hold')) { UI.holdT = (UI.holdT || 0) + 1; if (UI.holdT > 12) add('bad', 'door', 'Trucks queuing for a door', 'warehouse'); } else UI.holdT = 0;
   if (freeStage() < 0 && S.orders.some(o => o.slot === -1)) { UI.stT = (UI.stT || 0) + 1; if (UI.stT > 12) add('bad', 'pallet', 'Staging floor is full', 'fleet'); } else UI.stT = 0;
   officeAlerts(add);
+  plusAlerts(add);
   for (const role of LEAD_ROLES) if (supAllowed(role) && S.sups[role] === 0 && S.coins >= supCost(role, 0)) { add('good', 'clipboard', `${/^[AEIOU]/.test(ROLES[role].lead) ? 'An' : 'A'} ${ROLES[role].lead} could be hired`, 'team:' + role); break; }
   const h = out.slice(0, 4).join('');
   if (UI.lastHud.al !== h) { $('hAlerts').innerHTML = h; UI.lastHud.al = h; }
@@ -286,7 +287,8 @@ function workerTask(w) {
   if (w.steps && w.role === 'desk' && w.keys) return deskTask(w);
   if (w.steps) return w.note || 'Working';
   if (officeRole(w.role)) return officeIdleText(w);
-  return w.role === 'recv' ? 'Waiting for a truck' : w.role === 'pick' ? 'Waiting for an order' : 'Waiting for a load';
+  if (w.promo) return 'Finishing up before taking the clipboard';
+  return w.role === 'qc' ? 'Waiting for a truck to look over' : w.role === 'check' ? 'Waiting for an order to check' : w.role === 'recv' ? 'Waiting for a truck' : w.role === 'pick' ? 'Waiting for an order' : 'Waiting for a load';
 }
 function orderStatus(o) {
   let st = 0, ld = 0, dn = 0, q = 0; for (const l of o.lines) { st += l.st; ld += l.ld; dn += l.dn; q += l.q; }
@@ -319,7 +321,7 @@ function liveVal(k) {
     case 'time': return fmtTime(S.playTime);
     case 'line': case 'wear': case 'wearb': return liveVal2(a, b);
   }
-  return '';
+  return liveVal4(a, b);
 }
 const costHtml = c => `<span class="cost ${S.coins < c ? 'no' : ''}">${iconImg('coin', 'sm')}${fmt(c)}</span>`;
 const buyBtn = (a, v, cost, label, lock) => lock ? `<button class="btn sm dis">${iconImg('lock', 'sm')}${lock}</button>` : `<button class="btn sm ${S.coins >= cost ? 'green' : 'poor'}" data-a="${a}" data-v="${v}" data-c="${cost}">${label}${cost > 0 ? ' ' + iconImg('coin', 'sm') + fmt(cost) : ''}</button>`;
@@ -367,15 +369,16 @@ const SUP_TEXT = {
 };
 
 PANELS.team = {
-  tabs: () => [['recv', 'Receivers'], ['pick', 'Pickers'], ['drive', 'Drivers'], ['desk', 'Clerks'], ['sell', 'Sales'], ['buy', 'Buyers']],
+  tabs: () => [['recv', 'Receivers'], ['pick', 'Pickers'], ['drive', 'Drivers'], ['desk', 'Clerks'], ['sell', 'Sales'], ['buy', 'Buyers']].concat(S.level >= ROLES.check.lvl - 1 ? [['check', 'Checkers']] : [], S.level >= ROLES.qc.lvl - 1 ? [['qc', 'Inspectors']] : []),
   head: () => `${iconImg('team')}<h2>Team<small>${S.workers.filter(w => w.role !== 'haul').length} on the payroll</small></h2>`,
   body(p) {
     const role = p.tab, ro = ROLES[role], ws = workersOf(role), n = ws.length, cov = Math.min(n, S.sups[role] * supCover());
-    let h = `<div class="card"><div class="row"><img class="bimg" src="${figureURL(role, 'apple', false, false)}"><div class="grow"><div class="t">${ro.plural} · ${n}/${ro.max}</div><div class="s">${ro.does}</div></div>${n >= ro.max ? '<span class="chip ok">Full team</span>' : buyBtn('hire', role, hireCost(role, n), 'Hire')}</div></div>`;
-    h += `<div class="card ${n < SUP_AT ? 'locked' : ''}"><div class="row"><img class="bimg" src="${figureURL('lead', 'orange', true, false)}"><div class="grow"><div class="t">${ro.lead}${S.sups[role] ? ' · ' + S.sups[role] : ''}</div><div class="s">${n < SUP_AT ? `Can be hired once you have ${SUP_AT} ${ro.plural.toLowerCase()} (you have ${n}).` : S.sups[role] ? `Looks after ${cov} of your ${n} ${ro.plural.toLowerCase()}${cov < n ? '. The rest still wander.' : '.'}` : 'Nobody is planning the work yet.'}</div></div>${n >= SUP_AT ? (supAllowed(role) ? buyBtn('sup', role, supCost(role, S.sups[role]), 'Hire') : '<span class="chip ok">All hired</span>') : ''}</div><p class="s" style="margin:.4rem 0 0">${SUP_TEXT[role]} Each one covers ${supCover()} people.</p></div>`;
+    let h = `<div class="card"><div class="row"><img class="bimg" src="${figureURL(role, 'apple', false, false)}"><div class="grow"><div class="t">${ro.plural} · ${n}/${ro.max}</div><div class="s">${ro.does}</div></div>${n >= ro.max ? '<span class="chip ok">Full team</span>' : buyBtn('hire', role, hireCost(role, n), 'Hire', needLv(ro.lvl || 0))}</div></div>`;
+    if (ro.lead) h += `<div class="card ${n < SUP_AT ? 'locked' : ''}"><div class="row"><img class="bimg" src="${figureURL('lead', 'orange', true, false)}"><div class="grow"><div class="t">${ro.lead}${S.sups[role] ? ' · ' + S.sups[role] : ''}</div><div class="s">${n < SUP_AT ? `Can be hired once you have ${SUP_AT} ${ro.plural.toLowerCase()} (you have ${n}).` : S.sups[role] ? `Looks after ${cov} of your ${n} ${ro.plural.toLowerCase()}${cov < n ? '. The rest still wander.' : '.'}` : 'Nobody is planning the work yet.'}</div></div>${n >= SUP_AT ? (supAllowed(role) ? buyBtn('sup', role, supCost(role, S.sups[role]), 'Hire') : '<span class="chip ok">All hired</span>') : ''}</div><p class="s" style="margin:.4rem 0 0">${SUP_TEXT[role]} Each one covers ${supCover()} people.</p></div>`;
     if (officeRole(role)) h += officeCard(role);
+    h += plusTeamCard(role);
     h += '<div class="sec">Kit</div>' + Object.keys(UPG).filter(id => UPG[id].group === role).map(upgCard).join('');
-    h += `<div class="sec">${ro.plural}</div>` + ws.map(w => `<div class="card"><div class="row"><img class="bimg" style="width:2.8rem;height:3.1rem" src="${figureURL(role, w.head, false, w.sup)}"><div class="grow"><div class="t">${esc(w.name)}${ros(badgeOf(w), true)} ${w.sup ? '<span class="chip ok">Has a lead</span>' : n >= SUP_AT ? '<span class="chip">No lead</span>' : ''}</div><div class="s" data-live="wt:${w.id}"></div></div><button class="btn sm" data-a="who" data-v="${w.id}">${iconImg('eye', 'sm')}</button></div></div>`).join('');
+    h += `<div class="sec">${ro.plural}</div>` + ws.map(w => `<div class="card"><div class="row"><img class="bimg" style="width:2.8rem;height:3.1rem" src="${figureURL(role, w.head, false, w.sup)}"><div class="grow"><div class="t">${esc(w.name)}${ros(badgeOf(w), true)} ${w.sup ? '<span class="chip ok">Has a lead</span>' : n >= SUP_AT && ro.lead ? '<span class="chip">No lead</span>' : ''}${w.fork ? ' <span class="chip">' + iconImg('forklift', 'sm') + 'Forklift</span>' : ''}</div><div class="s" data-live="wt:${w.id}"></div></div><button class="btn sm" data-a="who" data-v="${w.id}">${iconImg('eye', 'sm')}</button></div></div>`).join('');
     return h;
   },
   click(a, v, el) {
@@ -383,6 +386,7 @@ PANELS.team = {
     else if (a === 'sup') tryBuy(el, () => hireSup(v));
     else if (a === 'up') tryBuy(el, () => buyUp(v));
     else if (a === 'who') { const w = findWorker(v); if (w) { openPanel('worker', w.id); if (!w.out) flyFocus({ x: w.x, y: w.y, z: Math.max(CAM.z, 0.8) }, 0.9); else flyFocus({ x: w.veh.x, y: w.veh.y, z: 0.5 }, 0.9); } }
+    else plusClick(a, v, el);
   },
 };
 PANELS.worker = {
@@ -393,15 +397,17 @@ PANELS.worker = {
     let h = `<div class="card"><div class="t" data-live="wt:${w.id}"></div></div>`;
     if (w.lead) return h + `<p class="p">${SUP_TEXT[w.role]}</p>`;
     if (w.role === 'haul') return h + `<p class="p">Drives the ${TOWN[w.town].truck} to ${TOWN[w.town].name}, ${HAUL_CAP[w.hl || 0]} cases at a time.</p><div class="btns"><button class="btn sm" data-a="goto" data-v="fleet:towns">Out-of-town routes</button></div>`;
-    h += `<div class="card"><div class="row">${iconImg('clipboard', 'lg')}<div class="grow"><div class="t">${w.sup ? 'Working to a plan' : 'Finding their own way'}</div><div class="s">${w.sup ? (officeRole(w.role) ? OFFICE_PLAN[w.role] : 'A lead plans this route. Watch the dotted line: nearest stop first.') : countOf(w.role) >= SUP_AT ? `No ${ROLES[w.role].lead} covers ${esc(w.name)} yet, so ${officeRole(w.role) ? 'the day' : 'the route'} is anyone's guess.` : `With ${SUP_AT} ${ROLES[w.role].plural.toLowerCase()} you can hire ${/^[AEIOU]/.test(ROLES[w.role].lead) ? 'an' : 'a'} ${ROLES[w.role].lead} to plan ${officeRole(w.role) ? 'the work' : 'routes'}.`}</div></div></div></div>`;
+    if (ROLES[w.role].lead) h += `<div class="card"><div class="row">${iconImg('clipboard', 'lg')}<div class="grow"><div class="t">${w.sup ? 'Working to a plan' : 'Finding their own way'}</div><div class="s">${w.sup ? (officeRole(w.role) ? OFFICE_PLAN[w.role] : 'A lead plans this route. Watch the dotted line: nearest stop first.') : countOf(w.role) >= SUP_AT ? `No ${ROLES[w.role].lead} covers ${esc(w.name)} yet, so ${officeRole(w.role) ? 'the day' : 'the route'} is anyone's guess.` : `With ${SUP_AT} ${ROLES[w.role].plural.toLowerCase()} you can hire ${/^[AEIOU]/.test(ROLES[w.role].lead) ? 'an' : 'a'} ${ROLES[w.role].lead} to plan ${officeRole(w.role) ? 'the work' : 'routes'}.`}</div></div></div></div>`;
     if (w.role === 'drive') { const v = VEH[w.vl], nx = VEH[w.vl + 1]; h += `<div class="card"><div class="row"><img class="bimg" style="height:2.4rem" src="${vehURL(v.id)}"><div class="grow"><div class="t">${v.name}</div><div class="s">Carries ${v.cap} cases</div></div>${nx ? buyBtn('veh', w.id, nx.cost, nx.name, needLv(nx.lvl)) : '<span class="chip ok">Best</span>'}</div></div>`; }
     else if (officeRole(w.role)) h += officeWorkerCard(w);
-    else h += `<p class="s">Carries ${carryOf(w.role)} cases a trip. Better kit is under Team.</p>`;
+    else if (w.role === 'qc' || w.role === 'check') h += plusRoleText(w);
+    else h += `<p class="s">Carries ${w.role === 'recv' ? recvCarry(w) : pickCarry(w)} cases a trip. Better kit is under Team.</p>`;
     if (w.role === 'drive') h += driverExtra(w);
     { const n = w.st ? w.st.n : 0, b = badgeOf(w), nx = WBADGE[b]; h += `<div class="card"><div class="row">${iconImg('boots', 'lg')}<div class="grow"><div class="t">${b ? MASTERY_NAME[b - 1] + ' badge' : 'No badge yet'} ${ros3(b)}</div><div class="s">${fmt(n)} ${officeRole(w.role) ? 'points of good work' : 'cases handled'}${w.st && w.st.trips ? ' · ' + fmt(w.st.trips) + (fieldRole(w.role) ? ' calls' : ' rounds') : ''}. ${nx ? `Next badge at ${fmt(nx)}.` : 'An old hand.'} Each badge makes ${esc(w.name)} 3% quicker.</div>${nx ? `<div class="bar" style="margin-top:.25rem"><i style="width:${(n / nx * 100).toFixed(1)}%"></i></div>` : ''}</div></div></div>`; }
+    h += plusWorkerCard(w);
     return h + `<div class="btns"><button class="btn sm" data-a="goto" data-v="team:${w.role}">${iconImg('team', 'sm')} All ${ROLES[w.role].plural.toLowerCase()}</button></div>`;
   },
-  click(a, v, el) { if (a === 'veh') tryBuy(el, () => upVehicle(+v)); else garageClick(a, v, el); },
+  click(a, v, el) { if (a === 'veh') tryBuy(el, () => upVehicle(+v)); else if (!plusClick(a, v, el)) garageClick(a, v, el); },
 };
 const prodGrid = (sel, next) => '<div class="grid">' + Object.keys(S.farms).sort((a, b) => PROD[a].i - PROD[b].i).map(id => `<div class="cell ${sel === id ? 'sel' : ''}" data-a="prod" data-v="${id}">${iconImg(id)}${PROD[id].name}<div class="hv">${next === id ? 'next' : capOf(id) ? racksOf(id).length + (racksOf(id).length === 1 ? ' rack' : ' racks') : 'no rack yet'}</div></div>`).join('') + '</div>';
 PANELS.warehouse = {
@@ -412,6 +418,7 @@ PANELS.warehouse = {
     h += `<div class="card"><div class="row">${iconImg('door', 'lg')}<div class="grow"><div class="t">Receiving doors · ${S.doors}/${maxDoors()}</div><div class="s">Each door takes one farm truck at a time.${S.doors >= maxDoors() && S.doors < DOORS_MAX ? ' A bigger building has room for more.' : ''}</div></div>${S.doors < maxDoors() ? buyBtn('door', '', DOOR_COST[S.doors], 'Add') : ''}</div></div>`;
     h += `<div class="card"><div class="row">${iconImg('rack', 'lg')}<div class="grow"><div class="t">Racks · ${S.racks.length}</div><div class="s">${S.racks.length < slots ? `Tap an empty spot on the floor to put one up (${fmt(rackCost(S.racks.length))} coins). Tap a rack to make it bigger or change what it holds.` : 'Every spot is taken. Extend the building for more.'}</div></div><button class="btn sm" data-a="floor">${iconImg('eye', 'sm')}</button></div></div>`;
     h += slotCard();
+    h += plusDepotCards();
     h += '<div class="sec">Fittings</div>' + Object.keys(UPG).filter(id => UPG[id].group === 'depot').map(upgCard).join('');
     h += '<div class="sec">On the racks</div>' + Object.keys(S.farms).sort((a, b) => PROD[a].i - PROD[b].i).map(p => `<div class="hbar">${iconImg(p)}<span class="nm">${PROD[p].name}</span>${capOf(p) || S.racks.some(r => r.next === p) ? liveBar('stockb:' + p) + `<span class="v" data-live="stock:${p}"></span>` : '<span class="chip bad">needs a rack</span>'}</div>`).join('');
     return h;
@@ -431,15 +438,16 @@ PANELS.rack = {
     const r = RT.rackAt[p.id], pd = PROD[r.p], top = r.lv >= RACK_CAP.length - 1;
     return `<div class="card"><div class="row"><div class="grow"><div class="t" data-live="rack:${r.slot}"></div>${liveBar('rackb:' + r.slot, 'big')}</div></div></div>
       <div class="card"><div class="row">${iconImg('rack', 'lg')}<div class="grow"><div class="t">${top ? 'Full-height racking' : 'Taller racking'}</div><div class="s">${top ? `Holds ${rackCap(r)} cases.` : `Holds ${rackCap({ lv: r.lv + 1 })} cases instead of ${rackCap(r)}.`}</div></div>${top ? '<span class="chip ok">Best</span>' : buyBtn('uprack', r.slot, rackUpCost(pd, r.lv), 'Build')}</div></div>
-      <div class="sec">What it holds</div>${prodGrid(r.p, r.next)}<p class="s">${r.next ? `Switching to <b>${PROD[r.next].name}</b> as soon as the last few ${pd.name.toLowerCase()} have been picked.` : 'Pick another produce and the rack switches over. What is on it moves to your other racks of the same kind.'}</p>`;
+      <div class="sec">What it holds</div>${prodGrid(r.p, r.next)}<p class="s">${r.next ? `Switching to <b>${PROD[r.next].name}</b> as soon as the last few ${pd.name.toLowerCase()} have been picked.` : 'Pick another produce and the rack switches over. What is on it moves to your other racks of the same kind.'}</p>` + plusRackCard(r);
   },
   click(a, v, el, p) { if (a === 'uprack') tryBuy(el, () => upRack(+v)); else if (a === 'prod') { setRackProduct(p.id, v); AUDIO.sfx('buy'); renderPanel(true); } },
 };
 PANELS.slot = {
-  valid: p => slotOpen(p.id) && !RT.rackAt[p.id],
+  valid: p => slotOpen(p.id) && !RT.rackAt[p.id] && !roomAt(p.id),
   head: () => `${iconImg('rack')}<h2>Empty spot<small>Room for a rack</small></h2>`,
-  body() { return `<p class="p">A new rack costs ${costHtml(rackCost(S.racks.length))} and holds ${rackCap({ lv: 0 })} cases. What should it hold?</p>${prodGrid(null, null)}<p class="s">More racks of the same produce mean it runs out less often, and the farm truck can bring a full load.</p>`; },
+  body() { return `<p class="p">A new rack costs ${costHtml(rackCost(S.racks.length))} and holds ${rackCap({ lv: 0 })} cases. What should it hold?</p>${prodGrid(null, null)}<p class="s">More racks of the same produce mean it runs out less often, and the farm truck can bring a full load.</p>` + plusSlotExtra(); },
   click(a, v, el, p) {
+    if (a === 'room') { const s = p.id; if (tryBuy(el, () => buildRoom(s))) openPanel('room', s); return; }
     if (a !== 'prod') return;
     el.dataset.c = rackCost(S.racks.length);
     const slot = p.id; if (tryBuy(el, () => buyRack(slot, v))) openPanel('rack', slot);
@@ -479,17 +487,17 @@ PANELS.customers = {
     const town = p.tab === 'home' ? null : p.tab, list = CUSTOMERS.filter(c => (c.town || null) === town);
     const rank = c => (S.cust[c.id] && S.cust[c.id].signed) ? 0 : custAvail(c) ? (custReady(c) ? 1 : 1.5) : 2;
     list.sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? custCost(a) - custCost(b) : a.i - b.i));
-    let h = '', locked = 0;
+    let h = town ? '' : plusCustTop(), locked = 0;
     for (const c of list) {
       const cs = S.cust[c.id], ct = CTYPES[c.type], wc = W.cust[c.id], sel = p.id === c.id ? 'sel' : '', fb = findBtn(wc.x, wc.y - 40, 0.55);
       if (cs && cs.signed) { const nx = STAR_AT[cs.stars] && starNeed(cs.stars); h += `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${stars(cs.stars)} ${cs.done} on time${nx ? ` · next star at ${nx}` : ''}</div><div class="s" data-live="cust:${c.id}"></div>${regularLine(c, cs)}${cs.up ? `<div class="s">${iconImg('handshake', 'sm')} A rep has looked in: the next order will be bigger.</div>` : ''}</div>${fb}</div></div>`; }
       else if (custAvail(c) && !custReady(c)) h += prospectCard(c, ct, sel, fb);
-      else if (custAvail(c)) h += `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${ct.name} · orders ${ct.size[0]}–${ct.size[1]} cases of ${WANT_TEXT[ct.want]}</div></div>${fb}${buyBtn('sign', c.id, custCost(c), 'Sign')}</div></div>`;
+      else if (custAvail(c)) h += `<div class="card ${sel}"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}${rivalLine(c)}</div><div class="s">${ct.name} · orders ${ct.size[0]}–${ct.size[1]} cases of ${WANT_TEXT[ct.want]}</div></div>${fb}${buyBtn('sign', c.id, custCost(c), 'Sign')}</div></div>`;
       else if (locked++ < 3) h += `<div class="card locked"><div class="row">${iconImg(ct.icon, 'lg')}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${ct.name} · will talk to you at ${lvl1(c.lvl)}</div></div>${iconImg('lock')}</div></div>`;
     }
     return h + `<p class="s">Deliver on time for a ${Math.round(tipRate() * 100)}% tip. On-time orders earn loyalty stars, and every star makes that customer order more. A business that has not heard of you needs a call from a sales rep before it will sign.</p>`;
   },
-  click(a, v, el) { if (a === 'sign') tryBuy(el, () => signCustomer(v)); },
+  click(a, v, el) { if (a === 'sign') tryBuy(el, () => signCustomer(v)); else plusClick(a, v, el); },
 };
 PANELS.fleet = {
   tabs: () => [['drivers', 'Vehicles'], ['dispatch', 'Dispatch'], ['garage', 'Garage'], ['towns', 'Out of town']],
@@ -528,13 +536,15 @@ function unlocksAt(L) {
   for (const v of VEH) if (v.lvl === L && v.cost) out.push(['truck', v.name]);
   for (const t of TOWNS) if (t.lvl === L) out.push(['pin', 'Route to ' + t.name]);
   for (const id in UPG) { const u = UPG[id]; for (let k = 0; k < u.max; k++) if (u.lvl(k) === L) out.push([UPG_ICON[id], u.tiers ? u.tiers[k + 1] : u.name + (k ? ' ' + (k + 1) : '')]); }
+  plusUnlocks(L, out);
   return out;
 }
 PANELS.office = {
-  tabs: () => [['up', 'Improvements'], ['ledger', 'Ledger'], ['goals', 'Goals'], ['scrap', 'Scrapbook']],
+  tabs: () => [['up', 'Improvements'], ['ledger', 'Ledger'], ['quality', 'Quality'], ['goals', 'Goals'], ['scrap', 'Scrapbook']],
   head: () => `${iconImg('ledger')}<h2>Office<small>${lvl1(S.level)} · ${fmt(S.stats.cases)} cases delivered</small></h2>`,
   body(p) {
     if (p.tab === 'up') return Object.keys(UPG).filter(id => UPG[id].group === 'office').map(upgCard).join('') + '<p class="s">Kit for receivers, pickers and drivers is under Team. Fittings for the building are under Depot.</p>';
+    if (p.tab === 'quality') return qualityBody();
     if (p.tab === 'ledger') {
       const st = S.stats, tot = st.onTime + st.late, by = Object.keys(st.byProd).sort((a, b) => st.byProd[b] - st.byProd[a]).slice(0, 8), mx = by.length ? st.byProd[by[0]] : 1;
       return `<div class="tiles"><div class="tile"><b>${fmt(st.earned)}</b>coins earned</div><div class="tile"><b data-live="rate"></b>coins a minute</div><div class="tile"><b>${fmt(st.cases)}</b>cases delivered</div>
@@ -593,6 +603,7 @@ function onWorldTap(sx, sy) {
   else if (hit.type === 'worker' || hit.type === 'veh') { openPanel('worker', hit.w.id); fxRing(hit.w.out ? hit.w.veh.x : hit.w.x, hit.w.out ? hit.w.veh.y : hit.w.y - 12, '#f8d048', 26); }
   else if (hit.type === 'rack') { openPanel('rack', hit.slot); const r = RT.rackAt[hit.slot]; if (r) r.bump = 1; keepInView(sx, sy); }
   else if (hit.type === 'slot') { openPanel('slot', hit.slot); keepInView(sx, sy); }
+  else if (hit.type === 'room') { openPanel('room', hit.slot); const r = roomAt(hit.slot); if (r) r.bump = 1; keepInView(sx, sy); }
   else if (hit.type === 'door') openPanel('warehouse');
   else if (hit.type === 'staging') openPanel('orders');
   else if (hit.type === 'warehouse') { flyTo(viewTarget('warehouse'), 1.1); AUDIO.sfx('whoosh'); }
@@ -765,7 +776,7 @@ function openSlots(mode) {
   modal(`<h2>${mode === 'new' ? 'Choose a slot' : 'Your companies'}</h2>${rows}<div class="btns"><button class="btn" data-a="back">Back</button></div>`, (a, v) => {
     if (a === 'back') closeModal();
     else if (a === 'load') { closeModal(); startGame(+v, false); }
-    else if (a === 'new') { closeModal(); startGame(+v, true); }
+    else if (a === 'new') { closeModal(); pickStart(+v); }
     else if (a === 'del') {
       modal(`<h2>Delete Company ${v}?</h2><p class="p">This can't be undone.</p><div class="btns"><button class="btn" data-a="no">Cancel</button><button class="btn red" data-a="yes">Delete</button></div>`,
         b => { if (b === 'yes') { deleteSlot(+v); if (SET.lastSlot == v) { SET.lastSlot = null; saveSettings(); } } openSlots(mode); buildTitleMenu(); });

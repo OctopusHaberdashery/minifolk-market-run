@@ -539,12 +539,13 @@ function drawWarehouse(ctx) {
     }
     // ---- everything that stands on the floor, back to front
     const fx = fixtures(); items.push({ y: by0 + T - 2, d: () => drawSprite(ctx, fx, bx0 + 1, by0 + T - 8) });
-    if (z > 0.34) for (const slot of allSlots()) if (!RT.rackAt[slot]) {
+    if (z > 0.34) for (const slot of allSlots()) if (!RT.rackAt[slot] && !roomAt(slot)) {
       const rc = rackRect(slot), hl = R.hl && R.hl.slot === slot;
       ctx.strokeStyle = hl ? 'rgba(90,163,53,.95)' : 'rgba(61,42,31,.26)'; ctx.lineWidth = hl ? 3 : 2; ctx.setLineDash([7, 6]); ctx.strokeRect(rc.x + 5, rc.y + 5, rc.w - 10, rc.h - 10); ctx.setLineDash([]);
       ctx.fillStyle = hl ? 'rgba(90,163,53,.9)' : 'rgba(61,42,31,.26)'; ctx.fillRect(rc.x + T - 8, rc.y + T / 2 - 1.6, 16, 3.2); ctx.fillRect(rc.x + T - 1.6, rc.y + T / 2 - 8, 3.2, 16);
     }
     for (const r of S.racks) items.push({ y: rackRect(r.slot).y + T - 1, d: () => drawRack(ctx, r) });
+    plusItems(ctx, items);
     const staged = {};
     for (const o of S.orders) if (o.slot >= 0) { let n = 0, p = o.lines[0].p; for (const l of o.lines) if (l.st > 0) { if (!n) p = l.p; n += l.st; } const e = staged[o.slot] || (staged[o.slot] = { n: 0, p, o, bump: 0, cnt: 0 }); e.n += n; e.cnt++; e.bump = Math.max(e.bump, o.bump || 0); }
     for (const s in staged) { const e = staged[s], p = stagePos(+s); items.push({ y: p.y, d: () => drawStaged(ctx, p, e) }); }
@@ -603,7 +604,7 @@ function drawWorker(ctx, w) {
   const x = w.x, y = w.y; w.x += w.ox; w.y += w.oy;
   w.gear = (w.role === 'recv' || w.role === 'pick') ? Math.min(5, upLv(w.role + '_carry')) : (w.carry && w.carry.n > 3 ? 1 : 0);
   if (!w.moving) w.bob += 0.016;
-  if (z > 0.3) drawFigure(ctx, w, 1); else if (z > 0.1) drawFigureDot(ctx, w, clamp(0.26 / z, 1, 2));
+  if (z > 0.3) { plusWorkerUnder(ctx, w); drawFigure(ctx, w, 1); plusWorker(ctx, w); } else if (z > 0.1) drawFigureDot(ctx, w, clamp(0.26 / z, 1, 2));
   if (R.sel === w && z > 0.3) { ctx.strokeStyle = 'rgba(248,208,72,.95)'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.ellipse(w.x, w.y, 13, 5.5, 0, 0, TAU); ctx.stroke(); }
   if (w.phase === 'act' && w.actMax > 0.5 && z > 0.45) {                              // a little ring that fills while they work
     const u = 1 - w.act / w.actMax; ctx.lineWidth = 3.2; ctx.strokeStyle = 'rgba(61,42,31,.5)'; ctx.beginPath(); ctx.arc(w.x, w.y - 37, 5.2, 0, TAU); ctx.stroke();
@@ -753,6 +754,7 @@ function render(dt) {
   drawEvents(ctx, dt);
   drawPeds(ctx);
   if (lotVis) drawWarehouse(ctx);
+  drawRivalMarks(ctx);
   if (GFX.ultra) { drawSplashes(ctx); drawCloudShadows(ctx, night); drawBirds(ctx, night); }
   if (night > 0.01 || dusk > 0.01) {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'multiply';
@@ -768,9 +770,11 @@ function render(dt) {
   }
   { const hot = eventOn('heat'), chill = eventOn('cold'); if (hot || chill) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = hot ? 'rgba(255,186,70,.075)' : 'rgba(120,170,255,.085)'; ctx.fillRect(0, 0, R.cv.width, R.cv.height); } }
   drawWeather(ctx, dt);
+  drawSeason(ctx);
   if (GFX.ultra) drawVignette(ctx);
   ctx.setTransform(z * dpr, 0, 0, z * dpr, (CAM.vw / 2 - CAM.x * z) * dpr, (CAM.vh / 2 - CAM.y * z) * dpr);
   drawMarkers(ctx);
+  drawRivalFlags(ctx);
   drawFx(ctx, dt);
   drawLabels(ctx);
   bakeSome();
@@ -793,7 +797,8 @@ function pickAt(wx, wy) {
     if (!open) return { type: 'warehouse' };
     if (lx < IX0 + 0.5) for (let d = 0; d < maxDoors(); d++) if (Math.abs(ly - (IY0 + 2 * d + 1.5)) < 0.7) return { type: 'door', d };
     for (const r of S.racks) { const rc = rackRect(r.slot); if (wx >= rc.x && wx < rc.x + rc.w && wy >= rc.y - 34 && wy < rc.y + rc.h) return { type: 'rack', slot: r.slot }; }
-    for (const s of allSlots()) if (!RT.rackAt[s]) { const rc = rackRect(s); if (wx >= rc.x && wx < rc.x + rc.w && wy >= rc.y && wy < rc.y + rc.h) return { type: 'slot', slot: s }; }
+    for (const r of S.rooms) { const rc = rackRect(r.slot); if (wx >= rc.x && wx < rc.x + rc.w && wy >= rc.y - 34 && wy < rc.y + rc.h) return { type: 'room', slot: r.slot }; }
+    for (const s of allSlots()) if (!RT.rackAt[s] && !roomAt(s)) { const rc = rackRect(s); if (wx >= rc.x && wx < rc.x + rc.w && wy >= rc.y && wy < rc.y + rc.h) return { type: 'slot', slot: s }; }
     if (lx >= IX0 + L.W - 3 && lx < IX0 + L.W - 1) return { type: 'staging' };
     return { type: 'floor' };
   }

@@ -10,8 +10,8 @@ const nightNow = () => { const d = S.day % 1; return d < 0.21 || d > 0.86; };
 
 // ---------------------------------------------------------------- the weather chip, and how busy the streets are
 function updateHud2(L, dt) {
-  const ic = S.wx.k === 'clear' && nightNow() ? 'moon' : WXK[S.wx.k].icon, ck = clockOf(), sig = ic + ck;
-  if (L.wx !== sig) { $('hWx').innerHTML = iconImg(ic) + `<span class="n">${ck}</span>`; L.wx = sig; }
+  const ic = S.wx.k === 'clear' && nightNow() ? 'moon' : WXK[S.wx.k].icon, ck = clockOf(), sn = seasonNow(), hol = holidayNow(), sig = ic + ck + sn + (hol ? 1 : 0);
+  if (L.wx !== sig) { $('hWx').innerHTML = iconImg(ic) + iconImg(hol ? 'bunting' : SEASON_ICON[sn]) + `<span class="n">${ck}</span>`; L.wx = sig; }
   if (R.rainbow > 0) R.rainbow -= dt;
 }
 function wxInfo() {
@@ -142,12 +142,12 @@ function voyageCard() {
 function askVoyage() {
   const nx = MAPS[(S.map + 1) % MAPS.length], pc = 20 * ((S.carry.maps || 0) + 1); UI.paused = true;
   modal(`<div class="burst">${iconImg('anchor', 'xl')}</div><h2>Set sail for ${nx.name}?</h2><p class="p">This save becomes a brand-new company in <b>${nx.name}</b>: one rack, one bike and 400 coins.<br><br><b>Coming with you:</b> the scrapbook, your livery, your Golden Crates, and +${pc}% on every case.<br><b>Staying behind:</b> ${cityName()}'s racks, team, vehicles and coins. There is no way back.</p><div class="btns"><button class="btn" data-a="no">Not yet</button><button class="btn green" data-a="go">Set sail</button></div>`,
-    a => { closeModal(); UI.paused = false; if (a === 'go') voyage(); }, () => { closeModal(); UI.paused = false; });
+    a => { closeModal(); UI.paused = false; if (a === 'go') pickKeepsake(); }, () => { closeModal(); UI.paused = false; });
 }
 function arriveVoyage() {
   closePanel(); UI.paused = false; UI.hintMini = false; UI.outT = {}; R.routes = false; R.sel = null;
   for (const k in vURL) delete vURL[k];
-  buildHud(); flushChunks();
+  buildHud(); pcHud(); flushChunks();
   const wh = viewTarget('warehouse'), c = viewTarget('city'); CAM.x = c.x; CAM.y = c.y; CAM.z = c.z; CAM.fly = null; clampCam(); flyTo(wh, 3.6);
   AUDIO.sfx('town'); saveGame();
   celebrate({ title: 'Welcome to ' + cityName() + '!', sub: 'A new city, and one rack of apples', icon: 'anchor', big: true });

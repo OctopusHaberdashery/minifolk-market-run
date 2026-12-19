@@ -63,7 +63,7 @@ canvas#game{position:fixed;top:0;right:0;bottom:0;left:0;display:block;touch-act
 .pill.coins{min-width:7.5rem}
 .pill.wx{cursor:pointer;padding-right:.6rem}
 .pill.wx .n{font-size:.9rem}
-@media(max-width:620px){.pill.wx .n{display:none}.pill.wx{padding:.15rem .2rem}}
+@media(max-width:620px){.pill.wx .n{display:none}.pill.wx{padding:.15rem .2rem}.pill.wx .ico + .ico{display:none}}
 .cell .sw{display:block;width:2.4rem;height:1.5rem;margin:0 auto .15rem;border:2px solid var(--ink);border-radius:.4rem}
 .cell.dim{opacity:.55}
 .bar.wear i{background:#e8843a}
@@ -328,7 +328,7 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
   </div>
   <div class="menu" id="mainMenu"></div>
 </div>
-<div class="ver">v0.5</div>
+<div class="ver">v0.6</div>
 
 <div id="hud" class="hidden">
   <div class="topbar">
@@ -385,15 +385,19 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
 <script src="js/events.js"></script>
 <script src="js/more.js"></script>
 <script src="js/office.js"></script>
+<script src="js/plus.js"></script>
 <script src="js/figure.js"></script>
 <script src="js/render.js"></script>
 <script src="js/render2.js"></script>
 <script src="js/render3.js"></script>
 <script src="js/render4.js"></script>
+<script src="js/render5.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/ui2.js"></script>
 <script src="js/ui3.js"></script>
+<script src="js/ui4.js"></script>
+<script src="js/pc.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

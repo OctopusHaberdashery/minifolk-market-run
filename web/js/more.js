@@ -295,7 +295,7 @@ function slotPlan() {
   const racks = S.racks.filter(r => slotOpen(r.slot)); if (racks.length < 2) return null;
   const per = {}; for (const r of racks) { const p = r.next || r.p; per[p] = (per[p] || 0) + 1; }
   const wt = r => { const p = r.next || r.p; return recOf(p) / per[p]; };
-  const slots = allSlots().map(s => ({ s, d: slotDist(s), cold: isCold(s) })).sort((a, b) => a.d - b.d || a.s - b.s);
+  const slots = allSlots().filter(s => !roomAt(s)).map(s => ({ s, d: slotDist(s), cold: isCold(s) })).sort((a, b) => a.d - b.d || a.s - b.s);
   const items = racks.slice().sort((a, b) => wt(b) - wt(a) || a.slot - b.slot), plan = new Map(), used = new Set();
   const take = (r, list) => { const sl = list.find(q => !used.has(q.s)); if (!sl) return false; used.add(sl.s); plan.set(r, sl.s); return true; };
   if (coldRows() > 0) { const cold = slots.filter(q => q.cold); for (const r of items) if (PROD[r.next || r.p].cat === 'fruit') take(r, cold); }
@@ -313,6 +313,7 @@ function resetFloor() {
   for (const o of S.orders) { o.picker = null; for (const l of o.lines) { l.cl = 0; l.as = l.st + l.ld + l.dn; } }
   for (const r of S.racks) { r.res = 0; r.inc = 0; }
   for (const t of RT.trucks) t.res = 0;
+  plusReset();
 }
 function reslot() {
   if (!S.sups.pick) return false;
@@ -381,12 +382,13 @@ function checkTales() { for (const t of TALES) if (!S.tales[t.id] && (t.have() |
 // ---------------------------------------------------------------- a second city
 // Once the first is won, the company can cross the water. The slot becomes the new company; the scrapbook, the
 // livery and the founder's good name come along.
-function voyage() {
+function voyage(keepsake) {
   if (!S.won) return false;
+  const perks = ((S.carry && S.carry.perks) || []).concat(keepsake && PERKS[keepsake] && !perk(keepsake) ? [keepsake] : []);
   const keep = { slot: S.slot, created: S.created, playTime: S.playTime, badges: S.badges, sights: S.sights, tales: S.tales, livery: S.livery, crates: S.crates, maps: (S.carry.maps || 0) + 1, nights: S.stats.nights };
   newGame(keep.slot, (S.map + 1) % MAPS.length);
   S.created = keep.created; S.playTime = keep.playTime; S.badges = keep.badges; S.sights = keep.sights; S.tales = keep.tales; S.livery = keep.livery; S.crates = keep.crates;
-  S.carry = { maps: keep.maps }; S.stats.nights = keep.nights; S.coins = 400; applyLivery();
+  S.carry = { maps: keep.maps, perks }; plusMode(); S.stats.nights = keep.nights; S.coins = perks.includes('purse') ? 5000 : 400; applyLivery();
   EV.push({ t: 'voyage', map: S.map });
   return true;
 }

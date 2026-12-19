@@ -7,13 +7,13 @@ const RT = { grid: null, L: null, rackAt: {}, dist: new Map(), trucks: [], sups:
 
 const lotX = lx => (LX0 + lx) * T, lotY = ly => (LY0 + ly) * T;
 const upLv = id => (S.up[id] || 0);
-const rackCap = r => Math.round(RACK_CAP[r.lv] * (1 + 0.12 * upLv('stack')));
+const rackCap = r => Math.round(RACK_CAP[r.lv] * (1 + 0.12 * upLv('stack')) * (1 + 0.2 * upLv('highbay')));
 const slotCR = s => [s % 16, (s / 16) | 0];
 const workersOf = role => S.workers.filter(w => w.role === role);
 const countOf = role => { let n = 0; for (const w of S.workers) if (w.role === role) n++; return n; };
 
 // ---------------------------------------------------------------- a new company
-function newGame(slot, map) {
+function newGame(slot, map, mode) {
   S = {
     v: 4, slot, created: Date.now(), savedAt: 0, playTime: 0, t: 0, day: 0.32,
     coins: 40, level: 0, lvCases: 0, lvNew: 0, lvTown: {}, won: false, crates: 0, crateN: 0,
@@ -23,7 +23,7 @@ function newGame(slot, map) {
     orders: [], nextOrder: 1, towns: {}, quest: { i: 0, gen: null }, nextId: 1, seen: {},
     badges: {}, sights: {}, bigT: 300, evT: 200, gift: '', streak: 0,
   };
-  S.map = map || 0; v3Defaults(S); v4Defaults(S, true);
+  S.map = map || 0; S.mode = mode || { id: 'classic' }; v3Defaults(S); v4Defaults(S, true); v5Defaults(S, true);
   addWorker('recv'); addWorker('pick'); addWorker('drive'); addWorker('desk');
   initRuntime(true);
 }
@@ -31,6 +31,7 @@ function addWorker(role, extra) {
   const heads = Object.keys(S.farms), w = Object.assign({ id: S.nextId++, role, name: pick(NAMES), head: pick(heads), vl: 0, know: {}, wear: 0, mods: {} }, extra || {});
   const used = new Set(S.workers.map(x => x.name)); for (let i = 0; i < 30 && used.has(w.name); i++) w.name = pick(NAMES);
   S.workers.push(w);
+  if (typeof plusHire === 'function') plusHire(w);
   return w;
 }
 function initWorker(w, x, y) {
@@ -42,7 +43,7 @@ function initWorker(w, x, y) {
 
 // ---------------------------------------------------------------- saving and loading
 function serialize() {
-  const racks = S.racks.map(r => ({ slot: r.slot, p: r.p, lv: r.lv, stock: r.stock, next: r.next || undefined }));
+  const racks = S.racks.map(r => ({ slot: r.slot, p: r.p, lv: r.lv, stock: r.stock, next: r.next || undefined, lots: r.lots }));
   const at = {}; racks.forEach(r => { at[r.slot] = r; });
   // cases in a worker's hands go back where they came from, or on to where they were going
   for (const w of S.workers) if (w.carry && w.steps) for (const k of w.carry.list || []) if (at[k.slot] && at[k.slot].p === k.p) at[k.slot].stock = Math.min(rackCap(at[k.slot]), at[k.slot].stock + k.n);
@@ -50,13 +51,14 @@ function serialize() {
     v: S.v, slot: S.slot, created: S.created, savedAt: Date.now(), playTime: S.playTime, t: S.t, day: S.day,
     coins: S.coins, level: S.level, lvCases: S.lvCases, lvNew: S.lvNew, lvTown: S.lvTown, won: S.won, crates: S.crates, crateN: S.crateN,
     stats: S.stats, stage: S.stage, doors: S.doors, farms: S.farms, racks,
-    workers: S.workers.map(w => ({ id: w.id, role: w.role, name: w.name, head: w.head, vl: w.vl, town: w.town, hl: w.hl, st: w.st, know: w.know, wear: w.wear ? Math.round(w.wear * 1000) / 1000 : 0, mods: w.mods })),
+    workers: S.workers.map(w => ({ id: w.id, role: w.role, name: w.name, head: w.head, vl: w.vl, town: w.town, hl: w.hl, st: w.st, know: w.know, wear: w.wear ? Math.round(w.wear * 1000) / 1000 : 0, mods: w.mods, trait: w.trait, gr: w.gr || 0, promo: w.promo ? 1 : 0 })),
     sups: S.sups, up: S.up, cust: S.cust,
-    orders: S.orders.map(o => ({ id: o.id, c: o.c, t0: o.t0, due: o.due, town: o.town, n: o.n, big: o.big || undefined, so: o.so || undefined, fav: o.fav || undefined, raw: o.raw || undefined, slot: -1, lines: o.lines.map(l => ({ p: l.p, q: l.q, st: l.st + l.ld, dn: l.dn, cold: l.cold || undefined })) })),
+    orders: S.orders.map(o => ({ id: o.id, c: o.c, t0: o.t0, due: o.due, town: o.town, n: o.n, big: o.big || undefined, so: o.so || undefined, fav: o.fav || undefined, raw: o.raw || undefined, ct: o.ct || undefined, wrong: o.wrong || undefined, chk: o.chk || undefined, slot: -1, lines: o.lines.map(l => ({ p: l.p, q: l.q, st: l.st + l.ld, dn: l.dn, cold: l.cold || undefined, fx: l.fx })) })),
     nextOrder: S.nextOrder, towns: S.towns, quest: S.quest, nextId: S.nextId, seen: S.seen,
     badges: S.badges, sights: S.sights, bigT: S.bigT, evT: S.evT, gift: S.gift, streak: S.streak,
     map: S.map, wx: S.wx, grow: S.grow, tgrow: S.tgrow, lines: S.lines, mech: S.mech, livery: S.livery, tales: S.tales, favT: S.favT, carry: S.carry,
     leads: S.leads, talks: S.talks, office: S.office,
+    rooms: S.rooms.map(r => ({ slot: r.slot, lv: r.lv, lots: r.lots.map(l => [l[0], l[1], l[2]]) })), forks: S.forks, slips: S.slips, leadNames: S.leadNames, rival: S.rival, tender: S.tender, mode: S.mode, plus: S.plus,
   });
 }
 function saveGame() {
@@ -72,7 +74,7 @@ function loadGame(slot, data) {
   d.stats = Object.assign({ earned: 0, cases: 0, orders: 0, onTime: 0, late: 0, put: 0, byProd: {}, hist: [], tips: 0, big: 0, detours: 0, events: 0 }, d.stats);
   // a company from before 0.2: the map and the list of levels have both grown since
   if ((d.v || 1) < 2) { d.v = 2; d.won = false; d.crateN = 0; }
-  v3Defaults(d); v4Defaults(d, false);
+  v3Defaults(d); v4Defaults(d, false); v5Defaults(d, false);
   d.badges = d.badges || {}; d.sights = d.sights || {}; d.bigT = d.bigT == null ? 300 : d.bigT; d.evT = d.evT == null ? 120 : d.evT; d.gift = d.gift || ''; d.streak = d.streak || 0;
   d.level = Math.min(d.level, LEVEL_MAX); if (d.level >= LEVEL_MAX) d.won = true;
   for (const p in d.farms) { if (!PROD[p]) delete d.farms[p]; else d.farms[p].g = d.farms[p].g || 0; }
@@ -106,30 +108,31 @@ function initRuntime(fresh) {
   recomputeSup();
   initMore();
   initOffice();
+  initPlus();
 }
 
 // ---------------------------------------------------------------- numbers that come from improvements
 const carryOf = role => UPG[role + '_carry'].vals[upLv(role + '_carry')];
-function walkSpeed(w) { const r = w.role === 'haul' ? 'drive' : w.role; return WALK * (1 + 0.12 * upLv(r + '_speed')) * (1 + 0.04 * upLv('coffee')) * (1 + 0.03 * badgeOf(w)) * (w.carry && w.carry.n > 12 ? 0.92 : 1); }
+function walkSpeed(w) { const r = w.role === 'haul' ? 'drive' : w.role; return plusSpeed(w) * WALK * (1 + 0.12 * upLv(r + '_speed')) * (1 + 0.04 * upLv('coffee')) * (1 + 0.03 * badgeOf(w)) * (w.carry && w.carry.n > 12 ? 0.92 : 1); }
 // a team member's own record: cases handled, and a badge at each of these
 const WBADGE = [200, 2000, 20000];
 const badgeOf = w => { const n = w.st ? w.st.n : 0; return n >= WBADGE[2] ? 3 : n >= WBADGE[1] ? 2 : n >= WBADGE[0] ? 1 : 0; };
 function credit(w, n) { if (!w.st) w.st = { n: 0, trips: 0 }; const b = badgeOf(w); w.st.n += n; if (badgeOf(w) > b) { if (w.veh) w.veh.vmax = vehSpeed(w); EV.push({ t: 'badge', w, lv: badgeOf(w), x: w.out && w.veh ? w.veh.x : w.x, y: w.out && w.veh ? w.veh.y : w.y }); } }
 const masteryOf = p => { const n = S.stats.byProd[p] || 0; return n >= MASTERY[2] ? 3 : n >= MASTERY[1] ? 2 : n >= MASTERY[0] ? 1 : 0; };
 // what one case sells for: the farm's grade, your rosettes for it, how it is kept, and whatever the town is in the mood for
-function casePrice(p) { const d = PROD[p], f = S.farms[p]; return d.price * (1 + GRADE_PAY * (f ? f.g || 0 : 0)) * (1 + MASTERY_PAY * masteryOf(p)) * (d.cat === 'fruit' ? 1 : 1 + 0.08 * upLv('wash')) * (1 + dealPay() * (f ? f.deal || 0 : 0)); }
-const tipRate = () => TIP + 0.05 * upLv('tips') + careTips();
+function casePrice(p) { const d = PROD[p], f = S.farms[p]; return plusPrice(p) * d.price * (1 + GRADE_PAY * (f ? f.g || 0 : 0)) * (1 + MASTERY_PAY * masteryOf(p)) * (d.cat === 'fruit' ? 1 : 1 + 0.08 * upLv('wash')) * (1 + dealPay() * (f ? f.deal || 0 : 0)); }
+const tipRate = () => TIP + 0.05 * upLv('tips') + careTips() + plusTips();
 const spiritMult = () => 1 + 0.25 * upLv('spirit');
 const graceMult = () => 1 + 0.12 * upLv('grace');
 const starNeed = k => Math.max(1, Math.ceil(STAR_AT[k] * (1 - 0.15 * upLv('loyalty'))));
 const farmLoadMult = () => Math.pow(0.85, upLv('forecast'));
 const dockMult = () => 1 + 0.25 * upLv('recv_dock');
-function handleOf(w) { const base = HANDLE * Math.pow(0.85, upLv(w.role + '_hand')) * (w.sup ? 0.8 : 1); return Math.max(0.07, base); }
+function handleOf(w) { const base = HANDLE * Math.pow(0.85, upLv(w.role + '_hand')) * (w.sup ? 0.8 : 1) * plusHandle(w); return Math.max(0.07, base); }
 const loadMult = () => Math.pow(0.82, upLv('drive_load'));
 const tuneMult = () => 1 + 0.08 * upLv('drive_tune');
 const supCover = () => SUP_COVER + upLv('lead');
 function payMult(c) { const cs = S.cust[c.id]; return (1 + 0.1 * upLv('brand')) * (c.town ? TOWN[c.town].mult : 1) * (1 + 0.03 * (cs ? cs.stars : 0)); }
-function sizeMult(c) { const cs = S.cust[c.id]; return (1 + STAR_SIZE * (cs ? cs.stars : 0)) * (1 + 0.15 * upLv('catalogue')); }
+function sizeMult(c) { const cs = S.cust[c.id]; return (1 + STAR_SIZE * (cs ? cs.stars : 0)) * (1 + 0.15 * upLv('catalogue')) * plusSize(c); }
 function recomputeSup() {
   for (const role of LEAD_ROLES) { let left = (S.sups[role] || 0) * supCover(); for (const w of S.workers) if (w.role === role) { w.sup = left > 0; left--; } }
   for (const w of S.workers) if (w.role === 'haul') w.sup = true;
@@ -137,7 +140,7 @@ function recomputeSup() {
   const want = []; for (const role of LEAD_ROLES) for (let k = 0; k < (S.sups[role] || 0); k++) want.push(role + k);
   RT.sups = RT.sups.filter(s => want.includes(s.key));
   for (const key of want) if (!RT.sups.some(s => s.key === key)) {
-    const role = key.replace(/\d+$/, ''), s = { key, role, id: 9000 + RT.sups.length, name: pick(NAMES), head: pick(Object.keys(S.farms)), lead: true };
+    const role = key.replace(/\d+$/, ''), s = { key, role, id: 9000 + RT.sups.length, name: (S.leadNames[key] || {}).name || pick(NAMES), head: (S.leadNames[key] || {}).head || pick(Object.keys(S.farms)), lead: true };
     const p = officeRole(role) ? officeDoor() : tileCentre(IX0 + RT.L.W + 2, IY0 + 1); initWorker(s, p.x, p.y); RT.sups.push(s);
   }
 }
@@ -150,6 +153,7 @@ function buildSite() {
   for (let x = IX0; x < IX0 + Wd; x++) for (let y = 0; y < IY0; y++) block(x, y);                    // the back wall, seen from the front
   RT.rackAt = {};
   for (const r of S.racks) { RT.rackAt[r.slot] = r; const [c, rw] = slotCR(r.slot); block(IX0 + 3 + 2 * c, IY0 + 2 * rw); block(IX0 + 4 + 2 * c, IY0 + 2 * rw); }
+  plusSite(block);
   for (let rw = 0; rw < H / 2; rw++) for (let c = 0; c < 2; c++) block(IX0 + Wd - 3 + c, IY0 + 2 * rw);   // staging spots
   for (let x = 0; x < 3; x++) block(IX0 + x, IY0);                                                   // lockers and the lead's desk
   RT.dist.clear(); RT.nav = null;
@@ -300,6 +304,7 @@ function idleSpot(w) {
   const L = RT.L;
   const near = (tx, ty) => { const c = tileCentre(tx, ty); c.x += (Math.random() - 0.5) * 18; c.y += (Math.random() - 0.5) * 14; return c; };
   if (typeof officeIdle === 'function') { const p = officeIdle(w); if (p) return p; }
+  { const p = plusIdle(w, near); if (p) return p; }
   if (w.lead) { const r = w.role; return near(r === 'recv' ? IX0 + 1 : r === 'pick' ? IX0 + 3 + ((Math.random() * L.cols * 2) | 0) : IX0 + L.W - 1, IY0 + 1 + 2 * ((Math.random() * L.rows) | 0)); }
   if (w.role === 'recv') return near(IX0 + 1 + ((Math.random() * 2) | 0), IY0 + 1 + ((Math.random() * (L.H - 1)) | 0));
   if (w.role === 'pick') return near(IX0 + L.W - 1, IY0 + ((Math.random() * L.H) | 0));
@@ -360,7 +365,7 @@ function updateTrucks(dt) {
 }
 function freeDoor() { for (let d = 0; d < S.doors; d++) if (!RT.doorUse[d]) return d; return -1; }
 function dispatchTruck(t, n) {
-  t.load = t.left = n; t.res = 0; t.state = 'toWh'; t.wait = 0;
+  t.load = t.left = n; t.res = 0; t.state = 'toWh'; t.wait = 0; t.q = loadQuality(t.p); t.chk = 0; t.qcBy = null;
   const f = W.farms[t.p], pad = padOf(t);
   const q = RT.trucks.filter(o => o !== t && (o.state === 'toWh' || o.state === 'hold')).length % 5;
   driveTo(t.veh, f.node, W.gateW, { head: [], aware: true, tail: [yardPt(1, 17.5), yardPt(3.4 + q * 3.3, 17.5), yardPt(3.4 + q * 3.3, 16.3)] }, () => { t.state = 'hold'; const d = freeDoor(); if (d >= 0) dockTruck(t, d); });
@@ -376,7 +381,7 @@ function dockTruck(t, d) {
 function leaveDock(t) {
   RT.doorUse[t.door] = null; const dy = IY0 + 2 * t.door + 1.5; t.door = -1; t.state = 'toFarm';
   const f = W.farms[t.p], pad = padOf(t);
-  driveTo(t.veh, W.gateW, f.node, { head: [yardPt(1.3, dy, { spd: dockMult() }), yardPt(1.3, 17.5, { spd: dockMult() })], aware: true, tail: [{ x: pad.x, y: pad.y, n: -1, ek: 0, rem: 0, face: pad.a, spd: 0.5 }] }, () => { t.state = 'farm'; t.timer = (5 + Math.random() * 2) * farmLoadMult(); parkAtFarm(t); });
+  driveTo(t.veh, W.gateW, f.node, { head: [yardPt(1.3, dy, { spd: dockMult() }), yardPt(1.3, 17.5, { spd: dockMult() })], aware: true, tail: [{ x: pad.x, y: pad.y, n: -1, ek: 0, rem: 0, face: pad.a, spd: 0.5 }] }, () => { t.state = 'farm'; t.timer = (5 + Math.random() * 2) * farmLoadMult() * seasonLoad(t.p); parkAtFarm(t); });
   EV.push({ t: 'truckout', x: t.veh.x, y: t.veh.y });
 }
 
@@ -407,7 +412,7 @@ function updateWorker(w, dt) {
   w.think -= dt;
   if (w.think <= 0) {
     w.think = 0.25 + Math.random() * 0.25;
-    const got = w.role === 'recv' ? findRecvJob(w) : w.role === 'pick' ? findPickJob(w) : w.role === 'desk' ? findDeskJob(w) : w.role === 'sell' ? findSellJob(w) : w.role === 'buy' ? findBuyJob(w) : findDriveJob(w);
+    const got = preJob(w) || (w.role === 'qc' ? findQcJob(w) : w.role === 'check' ? findCheckJob(w) : w.role === 'recv' ? findRecvJob(w) : w.role === 'pick' ? findPickJob(w) : w.role === 'desk' ? findDeskJob(w) : w.role === 'sell' ? findSellJob(w) : w.role === 'buy' ? findBuyJob(w) : findDriveJob(w));
     if (got) return;
   }
   w.idleT -= dt;
@@ -424,32 +429,33 @@ function addCarry(w, p, n, slot) { if (!w.carry) w.carry = { n: 0, p, list: [] }
 // receivers: from a docked truck to a rack
 function findRecvJob(w) {
   const cands = [];
-  for (const t of RT.trucks) { if (t.state !== 'dock' || t.left - t.res <= 0) continue; const racks = racksOf(t.p).filter(r => rackRoom(r) > 0); if (racks.length) cands.push([t, racks]); }
+  for (const t of RT.trucks) { if (t.state !== 'dock' || t.left - t.res <= 0 || qcHold(t)) continue; const racks = racksOf(t.p).filter(r => rackRoom(r) > 0); if (racks.length || roomFor(t.p)) cands.push([t, racks]); }
   if (!cands.length) return false;
   let t, racks;
   if (w.sup) { const sc = c => { const cap = capOf(c[0].p); return (stockOf(c[0].p) - demandOf(c[0].p)) / (cap || 1); }; cands.sort((a, b) => sc(a) - sc(b)); [t, racks] = cands[0]; }
   else [t, racks] = pick(cands);
+  { const rm = roomFor(t.p); if (rm && useRoom(t.p, racks)) return recvToRoom(w, t, rm); if (!racks.length) return false; }
   const door = doorPos(t.door);
   // a lead sends them to the nearest rack with room; left alone they wander off to any old one
   const rack = w.sup ? racks.reduce((a, b) => { const sa = rackStand(a), sb = rackStand(b); return tileDist(door.tx, door.ty, sa.tx, sa.ty) <= tileDist(door.tx, door.ty, sb.tx, sb.ty) ? a : b; }) : pick(racks);
-  const n = Math.min(carryOf('recv'), t.left - t.res, rackRoom(rack)), h = handleOf(w), p = t.p;
+  const n = Math.min(recvCarry(w), t.left - t.res, rackRoom(rack)), h = handleOf(w), p = t.p;
   t.res += n; rack.inc += n; w.note = 'Stocking ' + PROD[p].name;
   go(w, [
     { tx: door.tx, ty: door.ty, px: door.x + T * 0.42, py: door.y + (hash2(w.id, 1, 7) - 0.5) * 16, face: Math.PI, dur: 0.25 + n * h, pose: 'reach', done: () => { t.left -= n; t.res -= n; t.bump = 1; addCarry(w, p, n, rack.slot); EV.push({ t: 'unload', x: w.x, y: w.y, n }); } },
-    Object.assign(rackStand(rack), { face: -Math.PI / 2, dur: 0.25 + n * h, pose: 'reach', done: () => putAway(w, rack, n, p) }),
+    Object.assign(rackStand(rack), { face: -Math.PI / 2, dur: 0.25 + n * h, pose: 'reach', done: () => putAway(w, rack, n, p, t) }),
   ]);
   return true;
 }
-function putAway(w, rack, n, p) {
+function putAway(w, rack, n, p, t, ripe) {
   rack.inc = Math.max(0, rack.inc - n); w.carry = null;
-  if (rack.p === p && !rack.next) { rack.stock = Math.min(rackCap(rack), rack.stock + n); rack.bump = 1; }
+  if (rack.p === p && !rack.next) { rack.stock = Math.min(rackCap(rack), rack.stock + n); rack.bump = 1; lotIn(rack, n, t, ripe); }
   rackFlip(rack);
   S.stats.put += n; credit(w, n);
   EV.push({ t: 'put', x: w.x, y: w.y - 30, n, p });
 }
 // pickers: round the racks for one order, then to its place on the staging floor
 function findPickJob(w) {
-  const cap = carryOf('pick'), [wx, wy] = tileOf(w.x, w.y);
+  const cap = pickCarry(w), [wx, wy] = tileOf(w.x, w.y);
   for (const o of S.orders) {
     if (o.picker || o.raw) continue;                      // not keyed in yet: the floor has not heard of it
     let rem = 0; for (const l of o.lines) rem += l.q - l.as; if (rem <= 0) continue;
@@ -471,9 +477,10 @@ function findPickJob(w) {
     if (w.sup && stops.length > 1) { route = []; const left = stops.slice(); let cx = wx, cy = wy; while (left.length) { let bi = 0, bd = 1e9; left.forEach((s, i) => { const st = rackStand(s.r), d = tileDist(cx, cy, st.tx, st.ty); if (d < bd) { bd = d; bi = i; } }); const s = left.splice(bi, 1)[0], st = rackStand(s.r); cx = st.tx; cy = st.ty; route.push(s); } }
     else if (!w.sup) shuffle(route);
     const h = handleOf(w); let total = 0;
-    const steps = route.map(s => { total += s.n; return Object.assign(rackStand(s.r), { face: -Math.PI / 2, dur: 0.2 + s.n * h, pose: 'reach', done: () => { s.r.stock = Math.max(0, s.r.stock - s.n); s.r.res = Math.max(0, s.r.res - s.n); s.r.bump = 1; if (isCold(s.r.slot) && PROD[s.l.p].cat === 'fruit') { s.l.cold = (s.l.cold || 0) + s.n; S.stats.cold += s.n; } rackFlip(s.r); addCarry(w, s.l.p, s.n, s.r.slot); EV.push({ t: 'pick', x: w.x, y: w.y - 30, n: s.n }); } }); });
+    const steps = route.map(s => { total += s.n; return Object.assign(rackStand(s.r), { face: -Math.PI / 2, dur: 0.2 + s.n * h, pose: 'reach', done: () => { lotsTake(s.r, s.n, s.l); s.r.stock = Math.max(0, s.r.stock - s.n); s.r.res = Math.max(0, s.r.res - s.n); s.r.bump = 1; if (isCold(s.r.slot) && PROD[s.l.p].cat === 'fruit') { s.l.cold = (s.l.cold || 0) + s.n; S.stats.cold += s.n; } rackFlip(s.r); addCarry(w, s.l.p, s.n, s.r.slot); EV.push({ t: 'pick', x: w.x, y: w.y - 30, n: s.n }); } }); });
     steps.push(Object.assign({}, sp, { face: -Math.PI / 2, dur: 0.3 + total * h * 0.35, pose: 'reach', done: () => {
       for (const s of route) s.l.st += s.n;
+      pickErr(w, o, total);
       w.carry = null; o.picker = null; o.bump = 1; credit(w, total);
       EV.push({ t: 'staged', x: w.x, y: w.y - 20, n: total });
       if (allPicked(o)) EV.push({ t: 'ready', x: w.x, y: w.y - 20, o });
@@ -494,7 +501,7 @@ function vehCap(w) { return Math.round((w.role === 'haul' ? HAUL_CAP[w.hl || 0] 
 const vehSpeed = w => (w.role === 'haul' ? HAUL_SPEED : fieldRole(w.role) ? CAR_SPEED : VEH[w.vl].speed) * tuneMult() * (1 + 0.03 * badgeOf(w)) * speedExtra(w);
 function findDriveJob(w) {
   const cap = vehCap(w), town = w.role === 'haul' ? w.town : null;
-  const cands = S.orders.filter(o => (o.town || null) === town && o.slot >= 0 && orderFree(o) > 0 && (allPicked(o) || orderFree(o) >= cap));
+  const cands = S.orders.filter(o => (o.town || null) === town && o.slot >= 0 && orderFree(o) > 0 && (allPicked(o) || orderFree(o) >= cap) && checkOK(o));
   if (!cands.length) return false;
   // the oldest order goes first; a dispatcher fills the rest of the load with drops near it, a driver alone grabs whatever
   const seed = cands[0]; let rest = cands.slice(1);
@@ -575,7 +582,7 @@ function deliver(w, st, ln) {
   const o = st.o, c = W.cust[o.c], pm = payMult(c); let coins = 0; if (w) { credit(w, st.n); w.st.trips++; }
   for (const l of o.lines) {
     const k = Math.min(st.items[l.p] || 0, l.ld); if (k <= 0) continue;
-    st.items[l.p] = 0; l.ld -= k; l.dn += k; coins += casePrice(l.p) * k * pm * eventPayMult(l.p, c) * linePay(l, c, w); S.stats.rec[l.p] = (S.stats.rec[l.p] || 0) + k;
+    st.items[l.p] = 0; l.ld -= k; l.dn += k; coins += casePrice(l.p) * k * pm * eventPayMult(l.p, c) * linePay(l, c, w) * freshPay(l); S.stats.rec[l.p] = (S.stats.rec[l.p] || 0) + k;
     const m0 = masteryOf(l.p); S.stats.byProd[l.p] = (S.stats.byProd[l.p] || 0) + k;
     if (masteryOf(l.p) > m0) EV.push({ t: 'mastery', p: l.p, lv: masteryOf(l.p), x: c.x, y: c.y - 70 });
     if (S.level < NP && l.p === PRODUCTS[S.level].id) S.lvNew += k;
@@ -593,7 +600,7 @@ function finishOrder(o, c, w) {
   const cs = S.cust[c.id], onTime = S.t <= o.due;
   S.orders.splice(S.orders.indexOf(o), 1);
   if (o.slot >= 0) { RT.stageUse[o.slot] = Math.max(0, RT.stageUse[o.slot] - 1); o.slot = -2; }
-  S.stats.orders++;
+  S.stats.orders++; orderOut(o, c, w, onTime);
   if (cs) { cs.open = 0; const ct = CTYPES[c.def.type]; cs.next = rand(ct.cool[0], ct.cool[1]) * (c.town ? 1.3 / (lineFor(c.town) ? LINE_ORDERS : 1) : 1); }
   if (onTime) {
     let val = 0; for (const l of o.lines) val += casePrice(l.p) * l.q; const tip = Math.round(val * payMult(c) * (o.big ? BIG_BONUS * spiritMult() : tipRate())) + regularDone(o, c, cs, true, val * payMult(c), w);
@@ -770,7 +777,7 @@ function checkMilestones() {
 // ---------------------------------------------------------------- buying things
 function spend(cost) { if (S.coins < cost) return false; S.coins -= cost; return true; }
 function hire(role) {
-  const n = countOf(role); if (n >= ROLES[role].max || !spend(hireCost(role, n))) return false;
+  const n = countOf(role); if (n >= ROLES[role].max || S.level < (ROLES[role].lvl || 0) || !spend(hireCost(role, n))) return false;
   const w = addWorker(role), off = officeRole(role); initWorker(w, off ? lotX(OFF.x1 + 1.1) : lotX(GATE_N(S.stage)), off ? lotY(18.45) : lotY(0.9));
   if (fieldRole(role)) makeWorkerVeh(w);
   if (role === 'drive') { makeWorkerVeh(w); for (const d of workersOf('drive')) if (!d.out) makeWorkerVeh(d); }
@@ -781,10 +788,10 @@ function hire(role) {
 }
 const supAllowed = role => countOf(role) >= SUP_AT && S.sups[role] < Math.ceil(ROLES[role].max / SUP_COVER);
 function hireSup(role) { if (!supAllowed(role) || !spend(supCost(role, S.sups[role]))) return false; S.sups[role]++; recomputeSup(); EV.push({ t: 'hire', x: lotX(IX0 + RT.L.W + 2), y: lotY(IY0 + 1), role, lead: true }); return true; }
-function upAvail(id) { const u = UPG[id], k = upLv(id); return k < u.max && S.level >= u.lvl(k); }
-function buyUp(id) { const u = UPG[id], k = upLv(id); if (k >= u.max || S.level < u.lvl(k) || !spend(u.cost(k))) return false; S.up[id] = k + 1; if (id === 'lead') recomputeSup(); if (id === 'drive_tune') for (const w of S.workers) if (w.veh) makeWorkerVeh(w); EV.push({ t: 'buy' }); return true; }
+function upAvail(id) { const u = UPG[id], k = upLv(id); return k < u.max && S.level >= u.lvl(k) && (!u.need || u.need()); }
+function buyUp(id) { const u = UPG[id], k = upLv(id); if (k >= u.max || S.level < u.lvl(k) || (u.need && !u.need()) || !spend(u.cost(k))) return false; S.up[id] = k + 1; if (id === 'lead') recomputeSup(); if (id === 'drive_tune') for (const w of S.workers) if (w.veh) makeWorkerVeh(w); EV.push({ t: 'buy' }); return true; }
 function buyRack(slot, p) {
-  if (RT.rackAt[slot] || !slotOpen(slot) || !S.farms[p] || !spend(rackCost(S.racks.length))) return false;
+  if (RT.rackAt[slot] || roomAt(slot) || !slotOpen(slot) || !S.farms[p] || !spend(rackCost(S.racks.length))) return false;
   const r = { slot, p, lv: 0, stock: 0, res: 0, inc: 0, bump: 1 }; S.racks.push(r); buildSite();
   // nobody is left standing inside it
   for (const w of S.workers.concat(RT.sups)) if (!w.out) { const [tx, ty] = tileOf(w.x, w.y); if (!walkable(tx, ty)) { w.y += T; } if (w.steps && w.phase === 'walk') { const p = stepSpot(w.steps[w.si]); w.path = walkPath(w, p.x, p.y); } else if (!w.steps) w.path = []; }
@@ -810,7 +817,7 @@ function upFarmTruck(p) { const f = S.farms[p]; if (!f || f.lv >= TRUCK_CAP.leng
 function upFarmGrade(p) { const f = S.farms[p]; if (!f || (f.g || 0) >= GRADES.length - 1 || !spend(farmGradeCost(PROD[p], f.g || 0))) return false; f.g = (f.g || 0) + 1; EV.push({ t: 'grade', p, g: f.g, x: W.farms[p].cx, y: W.farms[p].cy }); return true; }
 function addFarmTruck(p) { const f = S.farms[p]; if (!f || f.trucks >= FARM_TRUCKS_MAX || !spend(farmExtraCost(PROD[p], f.trucks))) return false; f.trucks++; syncFarmTrucks(p); EV.push({ t: 'buy' }); return true; }
 function custAvail(c) { return c.lvl <= S.level && (!c.town || (S.towns[c.town] && S.towns[c.town].open)); }
-function signCustomer(id) { const c = CUST[id]; if ((S.cust[id] && S.cust[id].signed) || !custAvail(c) || !custReady(c) || !spend(custCost(c))) return false; S.cust[id] = { signed: true, stars: 0, done: 0, next: 3 + Math.random() * 5, open: 0 }; EV.push({ t: 'signed', x: W.cust[id].x, y: W.cust[id].y - 40, c: id }); return true; }
+function signCustomer(id) { const c = CUST[id]; if ((S.cust[id] && S.cust[id].signed) || !custAvail(c) || !custReady(c) || !spend(custCost(c))) return false; { const was = S.cust[id] || {}; S.cust[id] = { signed: true, stars: was.stars || 0, done: was.done || 0, next: 3 + Math.random() * 5, open: was.open || 0 }; plusSigned(c); } EV.push({ t: 'signed', x: W.cust[id].x, y: W.cust[id].y - 40, c: id }); return true; }
 function expand() {
   const nx = STAGES[S.stage + 1]; if (!nx || S.level < nx.lvl || !spend(nx.cost)) return false;
   // the staging floor moves with the east wall: whatever is on it goes along
@@ -821,6 +828,7 @@ function expand() {
   for (const o of S.orders) { o.picker = null; for (const l of o.lines) { l.cl = 0; l.as = l.st + l.ld + l.dn; } }
   for (const r of S.racks) { r.res = 0; r.inc = 0; }
   for (const t of RT.trucks) t.res = 0;
+  plusReset();
   EV.push({ t: 'expand' });
   return true;
 }
@@ -845,6 +853,7 @@ function update(dt) {
   updateTraffic(dt);
   updateMore(dt);
   updateOffice(dt);
+  updatePlus(dt);
   RT.mileT -= dt; if (RT.mileT <= 0) { RT.mileT = 2.5; checkMilestones(); }
   RT.minT += dt;
   if (RT.minT >= 10) { RT.rate = RT.rate * 0.6 + (RT.minAcc * 6) * 0.4; S.stats.hist.push(Math.round(RT.minAcc)); if (S.stats.hist.length > 180) S.stats.hist.shift(); RT.minAcc = 0; RT.minT = 0; }
