@@ -87,6 +87,9 @@ function keyed(o, w) {
   o.raw = 0; S.stats.keyed++; if (w) credit(w, 4);
   EV.push({ t: 'keyed', x: w ? w.x : lotX(DESK_X(0)), y: (w ? w.y : lotY(OFF.y0) + 33) - 34, o, by: w || null });
 }
+// the slip a clerk is working on just now, and which clerk (if any) has taken a given order from the tray
+const deskOrder = w => (w.keys && w.slip > 0 ? w.keys[w.keys.length - w.slip] || null : null);
+function clerkOn(o) { for (const w of S.workers) if (w.role === 'desk' && w.steps && w.keys && w.keys.includes(o)) return w; return null; }
 function findDeskJob(w) {
   w.keys = null; w.slip = 0;
   if (paperless()) return false;

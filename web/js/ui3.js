@@ -20,10 +20,17 @@ const OFFICE_PLAN = {
 function callTask(w) {
   const tr = w.trip; if (!tr || !tr.calls) return 'On the road';
   if (tr.i >= tr.calls.length) return 'Driving back to the office';
-  const c = tr.calls[tr.i], name = esc(callName(c)), talking = w.veh && w.veh.callAt;
+  const c = tr.calls[tr.i], name = callName(c), talking = w.veh && w.veh.callAt;
   if (c.kind === 'farm') return talking ? (S.farms[c.id] ? `Haggling over terms at ${name}` : `Opening talks at ${name}`) : `Driving out to ${name}`;
   return talking ? (S.cust[c.id] && S.cust[c.id].signed ? `Looking in on ${name}` : `Making the pitch at ${name}`) : `Driving to ${name}`;
 }
+// what a clerk is doing, and for whom
+function deskTask(w) {
+  if (!w.slip) return 'Fetching ' + (w.keys.length > 1 ? w.keys.length + ' slips' : 'a slip') + ' from the tray';
+  const o = deskOrder(w); if (!o || !CUST[o.c]) return 'Keying in an order';
+  return `${w.pose === 'type' ? 'Keying in' : 'Carrying the slip for'} ${o.n} cases for ${CUST[o.c].name}` + (w.slip > 1 ? ` (${w.slip - 1} more in hand)` : '');
+}
+function rawStatus(o, when) { const w = clerkOn(o); return (w ? `${w.name} is keying it in` : 'On the telephone, waiting for a clerk') + ' · ' + when; }
 function officeIdleText(w) {
   if (w.role === 'desk') return paperless() ? 'Looking after customers on the telephone' : 'Waiting for the telephone to ring';
   if (w.role === 'sell') return 'Between calls: nobody to see just now';
@@ -78,9 +85,18 @@ function officeAlerts(add) {
 function onGameEvent3(e) {
   const near = CAM.z > 0.42, open = R.roofA < 0.5;
   switch (e.t) {
-    case 'ring': AUDIO.world('ring', lotX(3.45), lotY(OFF.y0)); break;
+    case 'ring': {
+      const c = W.cust[e.o.c]; AUDIO.world('ring', lotX(3.45), lotY(OFF.y0));
+      if (c) { AUDIO.world('ring', c.x, c.y); if (near && inView(c.x, c.y, 100)) fxText(c.x, c.y - c.h * 0.5, 'Ring ring', '#e6dcfa', 'phone'); }
+      if (near && open) fxText(lotX(3.45), lotY(OFF.y0) - 30, CUST[e.o.c] ? CUST[e.o.c].name : 'An order', '#e6dcfa', 'phone');
+      break;
+    }
     case 'edi': AUDIO.world('edi', lotX(12.05), lotY(OFF.y0)); if (near && open) fxText(lotX(12.05), lotY(OFF.y0) - 34, 'By EDI', '#b9f2c2', 'server'); break;
-    case 'keyed': AUDIO.world('keys', e.x, e.y); if (near && open && e.by) fxText(e.x, e.y, 'Keyed in', '#e6dcfa', 'clipboard'); break;
+    case 'keyed': {
+      const c = W.cust[e.o.c]; AUDIO.world('keys', e.x, e.y); if (near && open && e.by) fxText(e.x, e.y, 'Keyed in', '#e6dcfa', 'clipboard');
+      if (c && CAM.z > 0.3 && inView(c.x, c.y, 100)) fxText(c.x, c.y - c.h * 0.5, 'Order taken', '#c8f0a8', 'check');
+      break;
+    }
     case 'knock': AUDIO.world('knock', e.x, e.y); break;
     case 'carback': AUDIO.world('cardoor', e.x, e.y); break;
     case 'lead': {

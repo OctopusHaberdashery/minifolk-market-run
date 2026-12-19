@@ -26,6 +26,11 @@ customers and look in on the ones you have, and buyers go round the farms openin
 terms. On the warehouse floor, everybody now walks straight to their next job, stepping round the racks. Saves from
 earlier versions carry over: the office arrives staffed, and everything that could be signed still can be.
 
+Since 0.5 there is an **Ultra** quality setting for playing on a PC (Settings, Graphics). It draws the ground and every
+sprite much sharper, supersamples the picture, puts more traffic and more people on the streets, and adds shadows that
+follow the sun, drifting cloud shadows, glints on the water, exhaust, headlight beams and tail lights, rain splashes and
+birds. It is only offered on a device with a mouse; phones and tablets keep Low, Medium and High.
+
 ## Playing it
 
 Open `web/index.html` from a local web server:
@@ -64,6 +69,7 @@ made by the code.
 | `web/js/render.js` | Camera, the baked ground, the depot with its lift-off roof |
 | `web/js/render2.js` | The train, boats, lifting bridge, weather, planned rounds and cold room |
 | `web/js/render3.js` | The office wing, the company cars, and reps and buyers out on a call |
+| `web/js/render4.js` | Added in 0.5: the Ultra picture for a PC (sun shadows, cloud shadows, glinting water, exhaust, beams, splashes, birds) |
 | `web/js/audio.js` | Music, effects and ambience |
 | `web/js/ui.js` | HUD, panels, menus, touch input |
 | `web/js/ui2.js` | Panels and messages for everything in `more.js` |

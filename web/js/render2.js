@@ -202,7 +202,7 @@ function drawWeather(ctx, dt) {
   if (R.grey > 0.01) { const g = R.grey; ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = `rgb(${Math.round(255 - 74 * g)},${Math.round(255 - 64 * g)},${Math.round(255 - 44 * g)})`; ctx.fillRect(0, 0, cw, ch); ctx.globalCompositeOperation = 'source-over'; }
   if (R.fog > 0.01) { const gr = ctx.createLinearGradient(0, 0, 0, ch); gr.addColorStop(0, `rgba(238,242,246,${0.5 * R.fog})`); gr.addColorStop(0.5, `rgba(238,242,246,${0.26 * R.fog})`); gr.addColorStop(1, `rgba(238,242,246,${0.44 * R.fog})`); ctx.fillStyle = gr; ctx.fillRect(0, 0, cw, ch); }
   if (R.wet > 0.02) {
-    const indoors = 0.4 + 0.6 * R.roofA, n = Math.round(150 * R.wet * (cw * ch) / (1400 * 900 * dpr * dpr) * (R.cap >= 60 ? 1 : 0.7)), t = R.t;
+    const indoors = 0.4 + 0.6 * R.roofA, n = Math.round(150 * R.wet * (cw * ch) / (1400 * 900 * dpr * dpr) * (GFX.ultra ? 1.8 : R.cap >= 60 ? 1 : 0.7)), t = R.t;
     ctx.strokeStyle = `rgba(214,230,246,${0.5 * indoors})`; ctx.lineWidth = 1.3 * dpr; ctx.lineCap = 'round'; ctx.beginPath();
     for (let i = 0; i < n; i++) {
       const sp = 0.75 + hash2(i, 7, 3) * 0.6, x = ((hash2(i, 1, 9) * cw + t * 210 * dpr * sp) % (cw + 60)) - 30, y = ((hash2(i, 2, 5) * ch + t * 1150 * dpr * sp) % (ch + 60)) - 30, l = (13 + sp * 12) * dpr;

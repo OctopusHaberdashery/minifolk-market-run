@@ -56,7 +56,7 @@ function crosses(v, lane, turn, o) {
 // may this vehicle, `line` away from the stop line at the end of `lane`, go on into the junction and out along `nl`?
 function junctionMay(v, lane, nl, n, turn, line) {
   if (v.go === lane.id || v.siren) return true;
-  if (n.amb > S.t && line < 90) { v.wait = 'red'; return false; }                              // the ambulance is coming through
+  if (n.amb > S.t && n.amb < S.t + 5 && line < 90) { v.wait = 'red'; return false; }                              // the ambulance is coming through
   if (n.hold && line < 80 && !W.edges[lane.e].closed) { v.wait = 'red'; return false; }       // a parade is going by
   let ctl = n.ctl; if (ctl === 'signal' && n.fail) ctl = 'allway';
   if (ctl === 'none' || line > 80) return true;
@@ -82,6 +82,7 @@ function junctionMay(v, lane, nl, n, turn, line) {
   const busy = inJ && inJ.some(o => crosses(v, lane, turn, o));
   if (ctl === 'allway' || (ctl === 'stop' && !lane.prio)) {
     if (v.arr < 0) { if (line < 10 && v.v < 16) v.arr = S.t; v.wait = 'stop'; return false; }
+    if (v.arr > S.t) v.arr = S.t;
     if (S.t - v.arr < 0.5) { v.wait = 'stop'; return false; }
     if (busy) { v.wait = 'gap'; return false; }
     if (ctl === 'allway') {                                                            // whoever stopped first goes first

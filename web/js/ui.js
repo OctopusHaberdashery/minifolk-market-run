@@ -10,11 +10,14 @@ if (/iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && na
 let SET = Object.assign({}, SET_DEFAULT);
 function loadSettings() { try { Object.assign(SET, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) { } }
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(SET)); } catch (e) { } }
-const QUALITY = { low: { base: 1, dpr: 1, cap: 26, cars: 26, peds: 18 }, medium: { base: 1.5, dpr: 1.5, cap: 28, cars: 46, peds: 40 }, high: { base: 2, dpr: 2, cap: 30, cars: 66, peds: 64 } };
+const QUALITY = { low: { base: 1, dpr: 1, cap: 26, cars: 26, peds: 18 }, medium: { base: 1.5, dpr: 1.5, cap: 28, cars: 46, peds: 40 }, high: { base: 2, dpr: 2, cap: 30, cars: 66, peds: 64 },
+  // for a PC: ground and sprites drawn half as sharp again, the picture supersampled, busier streets, and render4.js
+  ultra: { base: 3, dpr: 3, cap: 48, cars: 96, peds: 110, spr: 4, ss: 2 } };
 function applyQuality() {
-  const q = QUALITY[SET.quality] || QUALITY.medium;
+  const key = SET.quality === 'ultra' && !IS_PC ? 'high' : SET.quality, q = QUALITY[key] || QUALITY.medium, spr = q.spr || 2;
+  if (ART.S !== spr) { ART.S = spr; ART.spr = {}; R.roofKey = ''; flushChunks(); }       // every sprite is drawn afresh at the new sharpness
   if (R.base !== q.base) { R.base = q.base; flushChunks(); }
-  R.dprCap = q.dpr; R.cap = q.cap;
+  R.dprCap = q.dpr; R.cap = q.cap; R.ss = q.ss || 0; GFX.ultra = key === 'ultra';
   if (W.ready) setAmbient(q.cars, q.peds);
   if (R.cv) resizeView();
 }
@@ -280,6 +283,7 @@ function workerTask(w) {
   if (w.lead) return 'Walking the floor, keeping everyone on the best route';
   if (w.out && w.trip && w.trip.calls) return callTask(w);
   if (w.out) { const tr = w.trip; if (!tr) return 'On the road'; return tr.i < tr.stops.length ? `Delivering ${tr.stops[tr.i].n} cases to ${CUST[tr.stops[tr.i].o.c].name}` : 'Heading back to the depot'; }
+  if (w.steps && w.role === 'desk' && w.keys) return deskTask(w);
   if (w.steps) return w.note || 'Working';
   if (officeRole(w.role)) return officeIdleText(w);
   return w.role === 'recv' ? 'Waiting for a truck' : w.role === 'pick' ? 'Waiting for an order' : 'Waiting for a load';
@@ -287,7 +291,7 @@ function workerTask(w) {
 function orderStatus(o) {
   let st = 0, ld = 0, dn = 0, q = 0; for (const l of o.lines) { st += l.st; ld += l.ld; dn += l.dn; q += l.q; }
   const left = o.due - S.t, when = left > 0 ? 'due in ' + fmtTime(left) : 'late by ' + fmtTime(-left);
-  if (o.raw) return 'Waiting to be keyed in at the office · ' + when;
+  if (o.raw) return rawStatus(o, when);
   if (ld > 0) return 'On its way · ' + when;
   if (st + dn >= q) return 'Staged, waiting for a driver · ' + when;
   if (o.picker) return 'Being picked · ' + when;
@@ -819,8 +823,8 @@ function openSettings(fromPause) {
     <div class="setrow"><span>Sound check</span><div class="toggle"><button data-a="testsound">Play test sound</button></div></div>
     <p class="s" id="sndState">${esc(AUDIO.status())}</p>
     <div class="sec">Graphics</div>
-    ${tg('quality', 'Quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}
-    <p class="s">Lower quality draws a softer picture with less traffic, for older devices.</p>
+    ${tg('quality', 'Quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']].concat(IS_PC ? [['ultra', 'Ultra']] : []))}
+    <p class="s">Lower quality draws a softer picture with less traffic, for older devices.${IS_PC ? ' <b>Ultra</b> is for a PC with a proper graphics card: a much sharper picture, busier streets, shadows that follow the sun, cloud shadows, glinting water, exhaust, headlight beams, rain splashes and birds.' : ''}</p>
     ${tg('fps', 'Frame rate', [[30, '30'], [60, '60'], [0, 'Max']])}
     ${tg('dayNight', 'Day & night', [[true, 'On'], [false, 'Off']])}
     ${tg('weather', 'Rain & mist', [[true, 'On'], [false, 'Off']])}

@@ -92,6 +92,10 @@ function initRuntime(fresh) {
   if ((S.map || 0) !== W.map) { genWorld(S.map || 0); CARS.length = 0; PEDS.length = 0; if (typeof applyQuality === 'function') { flushChunks(); applyQuality(); } }
   RT.trucks = []; RT.sups = []; RT.dist.clear(); RT.rate = 0; RT.minAcc = 0; RT.minT = 0; RT.think = 0; RT.dispT = 0; RT.mileT = 0; RT.wx = 1;
   resetEvents();
+  // The streets keep a few times on the clock of whichever company was open last. Wipe them, or a company with a
+  // younger clock finds a junction still held for an ambulance that passed hours ago, and cars frozen at stop signs.
+  for (const n of W.nodes) n.amb = 0;
+  if (typeof CARS !== 'undefined') for (const v of CARS) { v.arr = -1; v.go = 0; v.honk = 0; v.stuck = 0; }
   for (const r of S.racks) { r.res = 0; r.inc = 0; r.bump = 0; }
   buildSite();
   RT.doorUse = []; RT.stageUse = new Array(RT.L.H).fill(0);

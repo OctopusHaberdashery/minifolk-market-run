@@ -26,7 +26,7 @@ function wxInfo() {
 function updateMix2(M) {
   M.rain = (R.wet || 0) * (1 - 0.6 * M.ware);
   if (!W.ready || !CARS.length) return;
-  const q = QUALITY[SET.quality] || QUALITY.medium, night = nightNow();
+  const q = QUALITY[GFX.ultra ? 'ultra' : SET.quality === 'ultra' ? 'high' : SET.quality] || QUALITY.medium, night = nightNow();
   const wantC = Math.round(q.cars * (rushNow() ? 1.3 : night ? 0.55 : 1)) + (RT.amb ? 1 : 0), wantP = Math.round(q.peds * (night ? 0.35 : 1) * (isWet() ? 0.55 : 1));
   const V = R.view, seen = o => !V || (o.x > V.x0 - 80 && o.x < V.x1 + 80 && o.y > V.y0 - 80 && o.y < V.y1 + 80);
   if (CARS.length < wantC) { setAmbient(CARS.length + 1, PEDS.length); if (seen(CARS[CARS.length - 1])) CARS.pop(); }

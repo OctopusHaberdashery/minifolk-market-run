@@ -9,7 +9,9 @@ const FONT = '"Nunito","Varela Round","Trebuchet MS","Segoe UI",Roboto,system-ui
 
 // ---------------------------------------------------------------- the camera
 function resizeView() {
-  const cv = R.cv, vw = window.innerWidth, vh = window.innerHeight, dpr = Math.min(window.devicePixelRatio || 1, R.dprCap);
+  const cv = R.cv, vw = window.innerWidth, vh = window.innerHeight, native = Math.min(window.devicePixelRatio || 1, R.dprCap);
+  // Ultra draws at least twice over and lets the screen average it down, up to about a 4K picture's worth of pixels
+  const dpr = R.ss ? Math.max(native, Math.min(R.ss, Math.sqrt(9e6 / (vw * vh)))) : native;
   CAM.vw = vw; CAM.vh = vh; CAM.dpr = dpr;
   cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); cv.style.width = vw + 'px'; cv.style.height = vh + 'px';
   const a = vw / (MW * T), b = vh / (MH * T);
@@ -325,6 +327,8 @@ function drawVeh(ctx, v, k) {
 // Vehicles are always drawn at their true size. From far away a small ring marks where your own ones are.
 function drawVehicles(ctx) {
   const z = CAM.z, night = R.night;
+  if (GFX.ultra && z > 0.2) drawVehShadows(ctx);
+  if (GFX.ultra && night > 0.05 && z > 0.15) drawBeams(ctx, night);
   if (night > 0.05 && z > 0.12) {                                                    // headlights on the road
     ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = night * 0.5;
     const gl = glowSprite();
@@ -340,6 +344,7 @@ function drawVehicles(ctx) {
       ctx.lineWidth = 2.6 / z; ctx.strokeStyle = v.own === 'farm' ? '#fbf3df' : '#f8c838'; ctx.beginPath(); ctx.arc(v.x, v.y, r, 0, TAU); ctx.stroke();
     }
   }
+  if (GFX.ultra) drawPuffs(ctx);
 }
 function drawPeds(ctx) {
   const z = CAM.z; if (z < 0.2) return;
@@ -699,6 +704,7 @@ function drawMarkers(ctx) {
     const r = 7 / Math.max(0.3, z); ctx.lineWidth = 4 / Math.max(0.3, z); ctx.strokeStyle = 'rgba(61,42,31,.55)'; ctx.beginPath(); ctx.arc(w.veh.x, w.veh.y - 34 / Math.max(0.5, z), r, 0, TAU); ctx.stroke(); ctx.strokeStyle = '#f8d048'; ctx.beginPath(); ctx.arc(w.veh.x, w.veh.y - 34 / Math.max(0.5, z), r, -Math.PI / 2, -Math.PI / 2 + u * TAU); ctx.stroke();
   }
   drawCalls(ctx);
+  drawPhoning(ctx);
   if (z < 0.2) { const L = RT.L; bubble(ctx, lotX(IX0 + L.W / 2), lotY(IY0 + L.H / 2), 'warehouse', { k: 1.15, bg: '#ffe9a0' }); }
   drawMarkers2(ctx);
   // whatever is going on in town
@@ -737,6 +743,7 @@ function render(dt) {
   drawChunks(ctx);
   ctx.setTransform(z * dpr, 0, 0, z * dpr, (CAM.vw / 2 - CAM.x * z) * dpr, (CAM.vh / 2 - CAM.y * z) * dpr);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (GFX.ultra) { ultraTick(dt); drawGlints(ctx); }
   const lotVis = R.view.x1 > lotX(-2) && R.view.x0 < lotX(LW + 2) && R.view.y1 > lotY(-3) && R.view.y0 < lotY(LH + 2);
   if (lotVis) drawYard(ctx);
   if (z > 0.14) drawSignals(ctx);
@@ -746,6 +753,7 @@ function render(dt) {
   drawEvents(ctx, dt);
   drawPeds(ctx);
   if (lotVis) drawWarehouse(ctx);
+  if (GFX.ultra) { drawSplashes(ctx); drawCloudShadows(ctx, night); drawBirds(ctx, night); }
   if (night > 0.01 || dusk > 0.01) {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = `rgb(${Math.round(255 - night * 150 - dusk * 4)},${Math.round(255 - night * 132 - dusk * 34)},${Math.round(255 - night * 62 - dusk * 62)})`; ctx.fillRect(0, 0, R.cv.width, R.cv.height);
@@ -760,6 +768,7 @@ function render(dt) {
   }
   { const hot = eventOn('heat'), chill = eventOn('cold'); if (hot || chill) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = hot ? 'rgba(255,186,70,.075)' : 'rgba(120,170,255,.085)'; ctx.fillRect(0, 0, R.cv.width, R.cv.height); } }
   drawWeather(ctx, dt);
+  if (GFX.ultra) drawVignette(ctx);
   ctx.setTransform(z * dpr, 0, 0, z * dpr, (CAM.vw / 2 - CAM.x * z) * dpr, (CAM.vh / 2 - CAM.y * z) * dpr);
   drawMarkers(ctx);
   drawFx(ctx, dt);

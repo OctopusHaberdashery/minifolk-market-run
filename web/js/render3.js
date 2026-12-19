@@ -103,7 +103,15 @@ function officeItems(ctx, items) {
     const tx = lotX(3.45); drawSprite(ctx, traySprite(), tx, y);
     for (let i = 0; i < Math.min(raw, 10); i++) { ctx.fillStyle = i % 2 ? '#fbf3df' : '#f3ead0'; ctx.strokeStyle = 'rgba(61,42,31,.55)'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.rect(tx + 5 + (i % 3) * 0.8, y - 25.5 - i * 1.7, 13, 2); ctx.fill(); ctx.stroke(); }
     if (raw > 0 && !pl && z > 0.5) { const k = Math.sin(R.t * 34) * 1.2; ctx.strokeStyle = '#d8463a'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(tx - 9 + k, y - 38, 5, -2.5, -0.65); ctx.stroke(); ctx.beginPath(); ctx.arc(tx - 9 + k, y - 38, 8.5, -2.4, -0.75); ctx.stroke(); }
-    for (let k = 0; k < clerks.length; k++) { const w = clerks[k]; drawSprite(ctx, deskSprite(w.phase === 'act' && w.pose === 'type'), lotX(DESK_X(k)), y); }
+    for (let k = 0; k < clerks.length; k++) {
+      const w = clerks[k], typing = w.phase === 'act' && w.pose === 'type', dx = lotX(DESK_X(k)); drawSprite(ctx, deskSprite(typing), dx, y);
+      const o = typing && z > 0.45 ? deskOrder(w) : null, c = o && CUST[o.c];
+      if (c) {                                                                          // whose order is on the screen: the caller's sign over the desk
+        const s = iconSprite(CTYPES[c.type].icon), by = y - 47 + Math.sin(R.t * 5 + k) * 0.8;
+        ctx.fillStyle = '#fbf3df'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(dx - 3, by + 7); ctx.lineTo(dx, by + 12); ctx.lineTo(dx + 3, by + 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(dx, by, 8.6, 0, TAU); ctx.fill(); ctx.stroke(); ctx.drawImage(s.c, dx - 6.5, by - 6.5, 13, 13);
+      }
+    }
     if (edi) {
       const ex = lotX(12.05); drawSprite(ctx, ediSprite(), ex, y);
       for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) { const lit = i < edi * 2 && hash2(i * 3 + j, Math.floor(R.t * 5 + i * 1.7), 9) > 0.35; ctx.fillStyle = lit ? (j === 2 ? '#f8d048' : '#7ee08a') : 'rgba(20,28,36,.8)'; ctx.fillRect(ex - 10 + j * 4.2, y - 48.6 + i * 7, 2.4, 2.2); }
@@ -159,6 +167,24 @@ function drawCalls(ctx) {
     }
     const r = 7 / Math.max(0.3, z), ry = v.y - 34 / Math.max(0.5, z); ctx.lineWidth = 4 / Math.max(0.3, z); ctx.strokeStyle = 'rgba(61,42,31,.55)'; ctx.beginPath(); ctx.arc(v.x, ry, r, 0, TAU); ctx.stroke();
     ctx.strokeStyle = ROLES[w.role].col; ctx.beginPath(); ctx.arc(v.x, ry, r, -Math.PI / 2, -Math.PI / 2 + u * TAU); ctx.stroke();
+  }
+}
+// ---------------------------------------------------------------- a customer on the telephone
+// Every order still waiting at the office shows a little telephone on the customer's sign: it jangles while the slip
+// sits in the tray, and holds still (on the desk's colour) once a clerk has picked it up.
+function drawPhoning(ctx) {
+  const z = CAM.z; if (z <= 0.11) return;
+  const s = iconSprite('phone');
+  for (const o of S.orders) {
+    if (!o.raw) continue;
+    const c = W.cust[o.c]; if (!c || !inView(c.x, c.y, 300)) continue;
+    const k = (o.big ? 1.25 : 1) * (o.bump ? 1 + o.bump * 0.1 : 1), r = clamp(22 * Math.sqrt(z), 11, 20) * k / z, top = c.y - (z > 0.3 ? c.h + 22 : 30), bob = Math.sin(R.t * 3 + c.x) * 2 / z;
+    const held = clerkOn(o), bx = c.x - r * 0.8, by = top - r * 1.35 + bob - r * 0.7, br = r * 0.5, burst = !held && Math.sin(R.t * 4 + c.x) > -0.2;
+    ctx.save(); ctx.translate(bx, by); ctx.rotate(burst ? Math.sin(R.t * 34) * 0.24 : 0);
+    ctx.fillStyle = held ? '#dccdf6' : '#fbf3df'; ctx.strokeStyle = INK; ctx.lineWidth = 1.3 / z; ctx.beginPath(); ctx.arc(0, 0, br, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.drawImage(s.c, -br * 0.82, -br * 0.82, br * 1.64, br * 1.64);
+    if (burst && z > 0.25) { ctx.strokeStyle = '#d8463a'; ctx.lineWidth = 1.5 / z; for (const q of [1.35, 1.75]) { ctx.beginPath(); ctx.arc(0, 0, br * q, -2.6, -1.9); ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, br * q, -1.25, -0.55); ctx.stroke(); } }
+    ctx.restore();
   }
 }
 ;(window.__stage = window.__stage || []).push('render3.js loaded');

@@ -1,7 +1,7 @@
 // Minifolk Market Run — the numbers: produce, customers, vehicles, costs and levels.
 'use strict';
 
-const VERSION = '0.4';
+const VERSION = '0.5';
 const T = 48;                      // world units per tile
 const DAY_LEN = 540;               // seconds in a game day
 const SAVE_KEY = s => 'minifolk_market_run_save_' + s;
